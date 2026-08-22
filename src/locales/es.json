@@ -52,6 +52,8 @@
   "(no project)": "(sin proyecto)",
   "Export All Limit": "Límite de Exportar Todos",
   "Export All Limit Description": "Establece el número máximo de conversaciones a cargar por lista: el historial principal y cada proyecto se cuentan por separado. La exportación se realiza en lotes de 100 conversaciones para respetar los límites de la API.",
+  "Export Concurrency": "Concurrencia de exportación",
+  "Export Concurrency Description": "Cuántas conversaciones se descargan en paralelo durante una exportación masiva. Más alto es más rápido; si la API empieza a limitar, el exportador reduce la velocidad automáticamente y la recupera solo, así que bájalo únicamente si ves pausas constantes.",
   "Search": "Buscar",
   "No results": "Sin resultados",
   "Batch progress": "Lote {{current}}/{{total}}",

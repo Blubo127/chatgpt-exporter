@@ -52,6 +52,8 @@
   "(no project)": "(tidak ada proyek)",
   "Export All Limit": "Batas Ekspor Semua",
   "Export All Limit Description": "Atur jumlah maksimum percakapan yang dimuat per daftar — riwayat utama dan setiap proyek dihitung terpisah. Ekspor berjalan dalam gelombang 100 percakapan agar tetap dalam batas API.",
+  "Export Concurrency": "Konkurensi ekspor",
+  "Export Concurrency Description": "Berapa banyak percakapan yang diambil paralel saat ekspor massal. Makin tinggi makin cepat; jika API mulai membatasi, eksporter otomatis melambat lalu memulihkan kecepatannya sendiri, jadi turunkan hanya bila jeda terus muncul.",
   "Search": "Cari",
   "No results": "Tidak ada hasil",
   "Batch progress": "Kelompok {{current}}/{{total}}",

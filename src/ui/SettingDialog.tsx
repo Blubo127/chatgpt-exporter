@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useTranslation } from 'react-i18next'
 import sanitize from 'sanitize-filename'
-import { baseUrl } from '../constants'
+import { MAX_EXPORT_CONCURRENCY, MIN_EXPORT_CONCURRENCY, baseUrl } from '../constants'
 import { useTitle } from '../hooks/useTitle'
 import { LOCALES } from '../i18n'
 import { getChatIdFromUrl } from '../page'
@@ -38,6 +38,7 @@ export const SettingDialog: FC<SettingDialogProps> = ({
         enableThinking, setEnableThinking,
         enableSources, setEnableSources,
         exportAllLimit, setExportAllLimit,
+        exportConcurrency, setExportConcurrency,
         /* eslint-enable pionxzh/consistent-list-newline */
     } = useSettingContext()
     const { t, i18n } = useTranslation()
@@ -167,6 +168,34 @@ export const SettingDialog: FC<SettingDialogProps> = ({
                                             />
                                             <span className="font-medium text-gray-900 dark:text-gray-300 w-12 text-right">
                                                 {exportAllLimit}
+                                            </span>
+                                        </div>
+                                    </dd>
+                                </div>
+                            </div>
+                            <div className="relative flex bg-white dark:bg-white/5 rounded p-4">
+                                <div>
+                                    <dt className="text-md font-medium text-gray-800 dark:text-white">
+                                        {t('Export Concurrency')}
+                                    </dt>
+                                    <dd className="text-sm text-gray-700 dark:text-gray-300 mt-2">
+                                        {t('Export Concurrency Description')}
+                                        <div className="flex items-center gap-4 mt-3">
+                                            <input
+                                                type="range"
+                                                min={MIN_EXPORT_CONCURRENCY}
+                                                max={MAX_EXPORT_CONCURRENCY}
+                                                step="1"
+                                                value={exportConcurrency}
+                                                onChange={e =>
+                                                    setExportConcurrency(
+                                                        Number.parseInt(e.currentTarget.value, 10),
+                                                    )}
+                                                className="flex-grow h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer dark:bg-gray-700"
+                                                id="exportConcurrencySlider"
+                                            />
+                                            <span className="font-medium text-gray-900 dark:text-gray-300 w-12 text-right">
+                                                {exportConcurrency}
                                             </span>
                                         </div>
                                     </dd>

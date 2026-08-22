@@ -2,7 +2,7 @@ import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
 import { archiveConversation, deleteConversation, fetchAllConversations, fetchConversation, fetchConversationsPage, fetchMergedConversations, fetchProjects, planMergedSources, probeApi } from '../api'
-import { EXPORT_OPERATION_BATCH, KEY_EXPORTED_UPDATE_TIMES } from '../constants'
+import { DEFAULT_EXPORT_CONCURRENCY, EXPORT_OPERATION_BATCH, KEY_EXPORTED_UPDATE_TIMES, MUTATION_CONCURRENCY } from '../constants'
 import { exportAllToHtml } from '../exporter/html'
 import { exportAllToJson, exportAllToOfficialJson } from '../exporter/json'
 import { exportAllToMarkdown } from '../exporter/markdown'
@@ -402,7 +402,7 @@ interface DialogContentProps {
 
 const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const { t } = useTranslation()
-    const { enableMeta, exportMetaList, exportAllLimit } = useSettingContext()
+    const { enableMeta, exportMetaList, exportAllLimit, exportConcurrency } = useSettingContext()
     const metaList = useMemo(() => enableMeta ? exportMetaList : [], [enableMeta, exportMetaList])
 
     const exportAllOptions = useMemo(() => [
@@ -446,9 +446,20 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const [loadingMore, setLoadingMore] = useState(false)
     const [totalAvailable, setTotalAvailable] = useState<number | null>(null)
 
-    const requestQueue = useMemo(() => new RequestQueue<ApiConversationWithId>(200, 1600), [])
-    const archiveQueue = useMemo(() => new RequestQueue<boolean>(200, 1600), [])
-    const deleteQueue = useMemo(() => new RequestQueue<boolean>(200, 1600), [])
+    // 100ms spacing rather than the old 200ms: with several workers in flight the
+    // per-worker delay is no longer the throughput limiter, the concurrency cap is.
+    // Constructed with the default rather than the live setting so the queue is
+    // never rebuilt mid-batch; the effect below applies the real value on mount.
+    const requestQueue = useMemo(() => new RequestQueue<ApiConversationWithId>(100, 1600, DEFAULT_EXPORT_CONCURRENCY), [])
+    // Archive and delete mutate server state, so they stay on a fixed, tamer pool.
+    const archiveQueue = useMemo(() => new RequestQueue<boolean>(200, 1600, MUTATION_CONCURRENCY), [])
+    const deleteQueue = useMemo(() => new RequestQueue<boolean>(200, 1600, MUTATION_CONCURRENCY), [])
+
+    // The queue outlives any single batch, so track the setting rather than
+    // rebuilding it — changing the slider mid-export takes effect on the next batch.
+    useEffect(() => {
+        requestQueue.setConcurrency(exportConcurrency)
+    }, [requestQueue, exportConcurrency])
 
     const [progress, setProgress] = useState({
         total: 0,

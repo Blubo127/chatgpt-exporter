@@ -52,6 +52,8 @@
   "(no project)": "(no project)",
   "Export All Limit": "Export All Limit",
   "Export All Limit Description": "Set the maximum number of conversations to load per list — the main history and each project count separately. Exports run in waves of 100 conversations to stay within API rate limits.",
+  "Export Concurrency": "Export Concurrency",
+  "Export Concurrency Description": "How many conversations are fetched in parallel during a bulk export. Higher is faster; if the API starts rate limiting, the exporter automatically backs off and rebuilds speed on its own, so lower this only if you keep seeing pauses.",
   "Search": "Search",
   "No results": "No results",
   "Batch progress": "Batch {{current}}/{{total}}",

@@ -1,7 +1,9 @@
 import { createContext, useContext } from 'preact/compat'
 import { useCallback } from 'preact/hooks'
 import {
+    DEFAULT_EXPORT_CONCURRENCY,
     KEY_EXPORT_ALL_LIMIT,
+    KEY_EXPORT_CONCURRENCY,
     KEY_FILENAME_FORMAT,
     KEY_META_ENABLED,
     KEY_META_LIST,
@@ -51,6 +53,8 @@ const SettingContext = createContext({
     setEnableSources: (_: boolean) => {},
     exportAllLimit: defaultExportAllLimit,
     setExportAllLimit: (_: number) => {},
+    exportConcurrency: DEFAULT_EXPORT_CONCURRENCY,
+    setExportConcurrency: (_: number) => {},
     resetDefault: () => {},
 })
 
@@ -68,6 +72,7 @@ export const SettingProvider: FC = ({ children }) => {
     const [enableThinking, setEnableThinking] = useGMStorage(KEY_THINKING_ENABLED, false)
     const [enableSources, setEnableSources] = useGMStorage(KEY_SOURCES_ENABLED, true)
     const [exportAllLimit, setExportAllLimit] = useGMStorage(KEY_EXPORT_ALL_LIMIT, defaultExportAllLimit)
+    const [exportConcurrency, setExportConcurrency] = useGMStorage(KEY_EXPORT_CONCURRENCY, DEFAULT_EXPORT_CONCURRENCY)
 
     const resetDefault = useCallback(() => {
         setFormat(defaultFormat)
@@ -77,6 +82,7 @@ export const SettingProvider: FC = ({ children }) => {
         setEnableThinking(false)
         setEnableSources(true)
         setExportAllLimit(defaultExportAllLimit)
+        setExportConcurrency(DEFAULT_EXPORT_CONCURRENCY)
     }, [
         setFormat,
         setEnableTimestamp,
@@ -85,6 +91,7 @@ export const SettingProvider: FC = ({ children }) => {
         setEnableThinking,
         setEnableSources,
         setExportAllLimit,
+        setExportConcurrency,
     ])
 
     return (
@@ -114,6 +121,8 @@ export const SettingProvider: FC = ({ children }) => {
 
                 exportAllLimit,
                 setExportAllLimit,
+                exportConcurrency,
+                setExportConcurrency,
 
                 resetDefault,
             }}

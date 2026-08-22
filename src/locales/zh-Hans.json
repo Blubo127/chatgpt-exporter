@@ -52,6 +52,8 @@
   "(no project)": "（无项目）",
   "Export All Limit": "批量导出上限",
   "Export All Limit Description": "设置每个列表加载的最大对话数量——主历史和每个项目各自单独计算。导出以每批 100 条进行，以避免触发 API 限流。",
+  "Export Concurrency": "导出并发数",
+  "Export Concurrency Description": "批量导出时同时抓取的对话数量。数值越大越快；一旦触发接口限流，导出器会自动降速并在恢复后逐步提速，因此只有在持续看到暂停时才需要调低。",
   "Search": "搜索",
   "No results": "无结果",
   "Batch progress": "第 {{current}}/{{total}} 批",

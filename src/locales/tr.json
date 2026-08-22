@@ -52,6 +52,8 @@
   "(no project)": "(proje yok)",
   "Export All Limit": "Tümünü Dışa Aktarma Limiti",
   "Export All Limit Description": "Her liste için yüklenecek maksimum konuşma sayısını ayarlayın — ana geçmiş ve her proje ayrı sayılır. Dışa aktarma, API sınırları içinde kalmak için 100'lük gruplar halinde çalışır.",
+  "Export Concurrency": "Dışa aktarma eşzamanlılığı",
+  "Export Concurrency Description": "Toplu dışa aktarma sırasında paralel olarak çekilen konuşma sayısı. Yüksek olması daha hızlıdır; API hız sınırı uygulamaya başlarsa dışa aktarıcı otomatik yavaşlar ve hızını kendi toparlar, bu yüzden yalnızca sürekli duraklama görüyorsanız düşürün.",
   "Search": "Ara",
   "No results": "Sonuç yok",
   "Batch progress": "Grup {{current}}/{{total}}",

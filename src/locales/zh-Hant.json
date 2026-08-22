@@ -52,6 +52,8 @@
   "(no project)": "（無專案）",
   "Export All Limit": "批量匯出上限",
   "Export All Limit Description": "設定每個列表載入的最大對話數量——主歷史與每個專案各自獨立計算。匯出以每批 100 筆進行，以避免觸發 API 速率限制。",
+  "Export Concurrency": "匯出並發數",
+  "Export Concurrency Description": "批次匯出時同時抓取的對話數量。數值越大越快；一旦觸發介面速率限制，匯出工具會自動降速並在恢復後逐步提速，因此只有在持續看到暫停時才需要調低。",
   "Search": "搜尋",
   "No results": "無結果",
   "Batch progress": "第 {{current}}/{{total}} 批",
