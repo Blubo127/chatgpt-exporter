@@ -10,10 +10,6 @@
     background-color: rgb(28 100 242);
 }
 
-.hover\:bg-gray-500\/10:hover {
-    background-color: hsla(0, 0%, 61%, .1)
-}
-
 .border-\[\#6f6e77\] {
     border-color: #6f6e77;
 }
@@ -38,10 +34,6 @@
     border-color: #86858d;
 }
 
-.gap-x-1 {
-    column-gap: 0.25rem;
-}
-
 .h-2\.5 {
     height: 0.625rem;
 }
@@ -56,22 +48,6 @@
 
 .items-center {
     align-items: center;
-}
-
-.ml-3 {
-    margin-left: 0.75rem;
-}
-
-.ml-4 {
-    margin-left: 1rem;
-}
-
-.mr-8 {
-    margin-right: 2rem;
-}
-
-.pb-0 {
-    padding-bottom: 0;
 }
 
 .pr-8 {
@@ -113,21 +89,6 @@
 .whitespace-nowrap {
     white-space: nowrap;
 }
-
-@media (min-width:768px) {
-    /* md */
-}
-
-@media (min-width:1024px) {
-    .lg\:mt-0 {
-        margin-top: 0;
-    }
-
-    .lg\:top-8 {
-        top: 2rem;
-    }
-}
-
 
 .toggle-switch {
     position: relative;

@@ -1,3 +1,4 @@
+import { replaceAllLiteral } from './text'
 import type { ContentReference, ContentReferenceSource, ConversationNodeMessage } from '../api'
 
 type CitationOutput = 'markdown' | 'text'
@@ -39,7 +40,9 @@ export function transformContentReferences(
         if (!matchedText) continue
 
         const replacement = formatInlineReference(ref, outputType, inlineReferenceMode)
-        output = output.replaceAll(matchedText, replacement)
+        // Citation titles and URLs are remote text and may contain `$&`/`$1`,
+        // which a string replacement would expand — see replaceAllLiteral.
+        output = replaceAllLiteral(output, matchedText, replacement)
     }
 
     output = output.replace(CitationMarkerRegex, '')

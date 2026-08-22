@@ -4,6 +4,7 @@ import { getChatIdFromUrl, getConversationFromSharePage, isSharePage, isTemporar
 import { getTemporaryChatId } from './temporaryChat'
 import { blobToDataURL } from './utils/dom'
 import { memorize } from './utils/memorize'
+import { sleep } from './utils/utils'
 
 interface ApiSession {
     accessToken: string
@@ -300,11 +301,24 @@ export interface ApiConversation {
     safe_urls?: string[]
 }
 
-export type ApiConversationWithId = ApiConversation & {
-    id: string
+/**
+ * Client-side annotation. The conversation endpoint never returns these — they
+ * are transplanted from the list item, which is the only place that knows which
+ * project a conversation was listed under.
+ *
+ * Must be stripped before writing the official JSON format, which is meant to
+ * be byte-compatible with OpenAI's own `conversations.json`.
+ */
+export interface ProjectAnnotation {
+    projectId?: string
+    projectName?: string
 }
 
-export interface ApiConversationItem {
+export type ApiConversationWithId = ApiConversation & {
+    id: string
+} & ProjectAnnotation
+
+export interface ApiConversationItem extends ProjectAnnotation {
     id: string
     title: string
     /** ISO 8601 string from the list endpoint (e.g. "2025-07-10T14:53:58.103234Z") */
@@ -556,12 +570,58 @@ export async function fetchConversation(chatId: string, shouldReplaceAssets: boo
     }
 }
 
+/**
+ * Backoff policy for list endpoints.
+ *
+ * Deliberately shorter than the one `RequestQueue` uses for exports: that runs
+ * unattended in the background, whereas this runs while the user watches the
+ * dialog, and the walk is sequential so a stalled project blocks every project
+ * after it. A server-supplied `Retry-After` is still honoured in full — only
+ * our own speculative backoff is scaled down.
+ */
+const LIST_MAX_RATE_RETRIES = 2
+const LIST_BASE_PAUSE_MS = 10_000
+const LIST_MAX_PAUSE_MS = 60_000
+/**
+ * Breather between two projects in a merged walk. Kept small on purpose: a Team
+ * workspace can have dozens of projects and this is paid on every dialog open,
+ * so it is spacing rather than throttling — `withListRetry` is what actually
+ * handles a 429.
+ */
+const SOURCE_PACING_MS = 150
+
+/**
+ * Retry a list request through 429s.
+ *
+ * A merged walk hits a dozen-plus endpoints back to back, so rate limiting is
+ * the expected case rather than the exceptional one. A server `Retry-After` is
+ * always honoured in full — retrying sooner than it asks is a guaranteed 429 —
+ * and our own backoff is capped, same rule as `RequestQueue`.
+ */
+async function withListRetry<T>(fn: () => Promise<T>, isCancelled?: () => boolean): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await fn()
+        }
+        catch (error) {
+            if (!(error instanceof RateLimitError) || attempt > LIST_MAX_RATE_RETRIES) throw error
+            const backoff = LIST_BASE_PAUSE_MS * (2 ** (attempt - 1))
+            const pauseMs = Math.max(error.retryAfterMs, Math.min(LIST_MAX_PAUSE_MS, backoff))
+            console.warn(`[Exporter] Conversation list rate limited (429). Pausing ${Math.round(pauseMs / 1000)}s`)
+            await sleep(pauseMs)
+            if (isCancelled?.()) throw error
+        }
+    }
+}
+
 export async function fetchProjects(): Promise<ApiProjectInfo[]> {
     let cursor: number | null = null
     const allItems: ApiGizmo[] = []
     while (true) {
         const url = projectsApi(cursor)
-        const { items, cursor: nextCursor = null } = await fetchApi<{ cursor: number | null; items: ApiGizmo[] }>(url)
+        // Without this a single 429 here degrades the merged scope to main-list
+        // only, which is indistinguishable from the bug it exists to fix.
+        const { items, cursor: nextCursor = null } = await withListRetry(() => fetchApi<{ cursor: number | null; items: ApiGizmo[] }>(url))
         cursor = nextCursor
         allItems.push(...items)
         if (nextCursor === null) break
@@ -592,19 +652,24 @@ async function fetchProjectConversations(project: string, cursor: string | numbe
 }
 
 /**
- * Fetch a single page of conversations starting at `offset`.
+ * Fetch a single page of conversations.
  * Useful for "load more" functionality in the UI — call this after the initial
  * full load to append additional pages without re-fetching everything.
+ *
+ * `position` is a numeric offset for the main list but an opaque cursor for
+ * project conversations, so callers must pass back whatever the previous page
+ * reported rather than deriving it from how many items they already hold.
  */
 export async function fetchConversationsPage(
     project: string | null,
-    offset: number,
+    position: string | number,
     limit: number,
 ): Promise<ApiConversations> {
-    return fetchConversations(offset, limit, project)
+    if (project) return fetchProjectConversations(project, position, limit)
+    return fetchConversations(typeof position === 'number' ? position : 0, limit)
 }
 
-export async function fetchAllConversations(project: string | null = null, maxConversations = 1000, onBatch?: (batch: ApiConversationItem[]) => void, onHasMore?: (hasMore: boolean) => void): Promise<ApiConversationItem[]> {
+export async function fetchAllConversations(project: string | null = null, maxConversations = 1000, onBatch?: (batch: ApiConversationItem[]) => void, onHasMore?: (hasMore: boolean, nextPosition: string | number) => void): Promise<ApiConversationItem[]> {
     const conversations: ApiConversationItem[] = []
     const limit = project === null ? 100 : 50 // gizmos api uses a smaller limit
     let offset = 0
@@ -624,9 +689,9 @@ export async function fetchAllConversations(project: string | null = null, maxCo
             onBatch?.(result.items)
             // Stop if the API signals no more pages (no total count and no next cursor)
             if (result.total == null && result.cursor == null) break
-            // Stop if we've reached the total reported by the API OR the user-defined limit
-            if (result.total !== null && offset + limit >= result.total) break
-            if (conversations.length >= maxConversations) break
+            // Advance before the limit checks below, so that a run cut short by
+            // maxConversations still leaves `cursor` pointing at the next page
+            // for "load more" rather than at the page just consumed.
             // Use the alphanumeric cursor for project conversations, fall back to numeric offset otherwise
             if (result.cursor != null) {
                 cursor = result.cursor
@@ -634,6 +699,9 @@ export async function fetchAllConversations(project: string | null = null, maxCo
             else {
                 offset += limit
             }
+            // Stop if we've reached the total reported by the API OR the user-defined limit
+            if (result.total !== null && offset >= result.total) break
+            if (conversations.length >= maxConversations) break
         }
         catch (error) {
             console.error('Error fetching conversations batch:', error)
@@ -642,33 +710,168 @@ export async function fetchAllConversations(project: string | null = null, maxCo
     }
     // Ensure we don't return more than the requested limit if the last batch pushed us over
     const result = conversations.slice(0, maxConversations)
-    // Let the caller know whether the fetch was cut off by the user limit vs the API having no more data
-    onHasMore?.(result.length >= maxConversations)
+    // Let the caller know whether the fetch was cut off by the user limit vs the API having no more
+    // data, and where to resume from — projects page by opaque cursor, not by offset, so "load more"
+    // cannot reconstruct the position from the number of items it already holds.
+    onHasMore?.(result.length >= maxConversations, project === null ? result.length : cursor)
     return result
 }
 
 /**
- * Fetch conversations from every source: the main conversation list (no-project)
- * plus each project's own list.  Deduplicates by ID so a conversation that
- * appears in both won't be exported twice.
+ * One list endpoint in a merged walk: the main history, or a single project.
+ *
+ * Keyed by `projectId` rather than by position in an array — `projects` is
+ * async React state, so an index captured before a refetch can silently resume
+ * against the wrong project.
  */
-export async function fetchAllConversationsAll(
-    projects: ApiProjectInfo[],
-    maxConversations = 1000,
-    onBatch?: (batch: ApiConversationItem[]) => void,
-): Promise<void> {
-    const seen = new Set<string>()
-    const notify = (items: ApiConversationItem[]) => {
-        const novel = items.filter(c => !seen.has(c.id))
-        for (const c of novel) seen.add(c.id)
-        if (novel.length > 0) onBatch?.(novel)
+export interface SourceCursor {
+    /** null = the main /conversations list; otherwise a gizmo (project) id */
+    projectId: string | null
+    projectName?: string
+    /** Numeric offset for the main list, opaque cursor for a project. Never derived from item count. */
+    position: string | number
+    /** The API reported no further pages */
+    done: boolean
+    /** Set when the source aborted on an error. Unlike `done`, this is retryable. */
+    failed?: string
+    fetched: number
+}
+
+export interface MergedWalkState {
+    sources: SourceCursor[]
+}
+
+export function planMergedSources(projects: ApiProjectInfo[]): MergedWalkState {
+    return {
+        sources: [
+            { projectId: null, position: 0, done: false, fetched: 0 },
+            ...projects.map(p => ({
+                projectId: p.id,
+                projectName: p.display.name,
+                position: 0 as string | number,
+                done: false,
+                fetched: 0,
+            })),
+        ],
     }
-    // Main conversation list first (no-project or all, depending on the API)
-    await fetchAllConversations(null, maxConversations, notify)
-    // Then each project's conversations
-    for (const project of projects) {
-        await fetchAllConversations(project.id, maxConversations, notify)
+}
+
+export interface MergedFetchCallbacks {
+    onBatch: (batch: ApiConversationItem[], source: SourceCursor) => void
+    onSourceError?: (source: SourceCursor, error: unknown) => void
+    /** Checked before every request, so abandoning a scope stops the walk instead of just discarding its results */
+    isCancelled?: () => boolean
+}
+
+/**
+ * Walk the main conversation list and every project, in order, annotating each
+ * item with the project it came from.
+ *
+ * `perSourceBudget` is deliberately per source rather than a single pool shared
+ * across all of them. A Team account whose main history alone exceeds the
+ * budget would drain a shared pool before reaching the first project and see no
+ * project conversations at all — exactly the bug this function exists to fix.
+ * `globalCap` is only a circuit breaker for pathological workspaces; hitting it
+ * leaves the state resumable so "load more" can continue.
+ *
+ * Resumable: every call sweeps all sources that are not finished yet and grants
+ * each of them a fresh `perSourceBudget`, so calling it again is what "load
+ * more" does. Progress lives on the cursors themselves, not on a walk index.
+ */
+export async function fetchMergedConversations(
+    state: MergedWalkState,
+    perSourceBudget: number,
+    globalCap: number,
+    cb: MergedFetchCallbacks,
+): Promise<{ state: MergedWalkState; hasMore: boolean }> {
+    const projectsById = new Map<string, string | undefined>(
+        state.sources.filter(s => s.projectId).map(s => [s.projectId as string, s.projectName] as const),
+    )
+    let takenThisRun = 0
+    let cancelled = false
+    /** Only pace *between* sources — a trailing sleep just delays the result. */
+    let needsPacing = false
+
+    for (const source of state.sources) {
+        if (cancelled || takenThisRun >= globalCap) break
+        if (source.done || source.failed) continue
+
+        if (needsPacing) await sleep(SOURCE_PACING_MS)
+        needsPacing = true
+
+        const limit = source.projectId === null ? 100 : 50 // gizmos api uses a smaller limit
+        let takenFromSource = 0
+
+        while (takenFromSource < perSourceBudget && takenThisRun < globalCap) {
+            if (cb.isCancelled?.()) {
+                cancelled = true
+                break
+            }
+
+            try {
+                const result: ApiConversations = source.projectId === null
+                    ? await withListRetry(() => fetchConversations(source.position as number, limit), cb.isCancelled)
+                    : await withListRetry(() => fetchProjectConversations(source.projectId as string, source.position, limit), cb.isCancelled)
+
+                if (cb.isCancelled?.()) {
+                    cancelled = true
+                    break
+                }
+
+                const items = result.items ?? []
+                if (items.length === 0) {
+                    source.done = true
+                    break
+                }
+
+                for (const item of items) {
+                    if (source.projectId !== null) {
+                        item.projectId = source.projectId
+                        item.projectName = source.projectName
+                    }
+                    else if (item.gizmo_id && projectsById.has(item.gizmo_id)) {
+                        // The main list may surface project chats too. Only label ids
+                        // we recognise as projects — gizmo_id is also set for custom
+                        // GPTs, which are not projects and must not get a folder.
+                        item.projectId = item.gizmo_id
+                        item.projectName = projectsById.get(item.gizmo_id)
+                    }
+                }
+
+                source.fetched += items.length
+                takenFromSource += items.length
+                takenThisRun += items.length
+                cb.onBatch(items, source)
+
+                if (result.cursor != null) {
+                    source.position = result.cursor
+                }
+                else if (result.total != null) {
+                    source.position = (source.position as number) + limit
+                    if ((source.position as number) >= result.total) {
+                        source.done = true
+                        break
+                    }
+                }
+                else {
+                    // Neither a next cursor nor a total: no way to ask for more.
+                    source.done = true
+                    break
+                }
+            }
+            catch (error) {
+                // One project failing must not abort the whole merge — record it
+                // so the UI can say so, then carry on with the next source.
+                console.error('[Exporter] Failed to list conversations for', source.projectName ?? 'main list', error)
+                source.failed = error instanceof Error ? error.message : String(error)
+                cb.onSourceError?.(source, error)
+                break
+            }
+        }
     }
+
+    const hasMore = state.sources.some(s => !s.done && !s.failed)
+    return { state, hasMore }
 }
 
 export async function archiveConversation(chatId: string): Promise<boolean> {
@@ -934,6 +1137,9 @@ export function processConversation(conversation: ApiConversationWithId, options
         createTime,
         updateTime,
         conversationNodes: mergedConversationNodes,
+        // Carried through from the list item so bulk exports can group by project
+        projectId: conversation.projectId,
+        projectName: conversation.projectName,
     }
 }
 

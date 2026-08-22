@@ -108,21 +108,6 @@ html {
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 
-.inputFieldSet {
-    display: block;
-    border-width: 2px;
-    border-style: groove;
-}
-
-.inputFieldSet legend {
-    margin-left: 4px;
-}
-
-.inputFieldSet input {
-    background-color: transparent;
-    box-shadow: none!important;
-}
-
 .row-half {
     grid-column: auto / span 1;
 }

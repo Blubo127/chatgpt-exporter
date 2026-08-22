@@ -1,6 +1,6 @@
 import { shouldSkipMessageInExport } from '../api'
 import { jsonlStringify, nonNullable } from './utils'
-import type { ConversationNode, ConversationResult } from '../api'
+import type { AuthorRole, ConversationNode, ConversationResult } from '../api'
 
 interface NameMessage {
     user_name: string
@@ -55,6 +55,17 @@ export function convertToTavern(conversation: ConversationResult): string {
     return jsonlStringify(messages)
 }
 
+/**
+ * Narrow a node down to a plain-text turn. Kept as a function so the
+ * content_type discriminant actually narrows — reading `.parts` off a message
+ * hoisted into a local would not type-check.
+ */
+function getTextTurn(node?: ConversationNode): { role: AuthorRole; text: string } | null {
+    const message = node?.message
+    if (!message || message.content.content_type !== 'text') return null
+    return { role: message.author.role, text: message.content.parts.join('\n') }
+}
+
 export function convertToOoba(conversation: ConversationResult): string {
     const pairs: [string, string][] = []
     const messages = conversation.conversationNodes.filter((node) => {
@@ -64,24 +75,19 @@ export function convertToOoba(conversation: ConversationResult): string {
     })
 
     let idx = 0
-    while (idx < messages.length - 1) {
-        const message = messages[idx]
-        const nextMessage = messages[idx + 1]
-
-        if (
-            !message.message
-            || !nextMessage.message
-            || message.message.content.content_type !== 'text'
-            || nextMessage.message.content.content_type !== 'text'
-        ) {
+    // `idx < length - 1` skipped the final message whenever it had no pair —
+    // a trailing user turn awaiting a reply, or a lone closing assistant turn.
+    while (idx < messages.length) {
+        const current = getTextTurn(messages[idx])
+        if (!current) {
             idx += 1
             continue
         }
 
-        const role = message.message.author.role
-        const text = message.message.content.parts[0]
-        const nextRole = nextMessage.message.author.role
-        const nextText = nextMessage.message.content.parts[0]
+        const next = getTextTurn(messages[idx + 1])
+        const { role, text } = current
+        const nextRole = next?.role
+        const nextText = next?.text ?? ''
 
         if (role === 'system') {
             if (text !== '') {
@@ -95,19 +101,21 @@ export function convertToOoba(conversation: ConversationResult): string {
             if (nextRole === 'assistant') {
                 pairs.push([text, nextText])
                 idx += 2
-                continue
             }
-            else if (nextRole === 'user') {
+            else {
+                // No reply yet, or another user turn — emit the prompt alone.
                 pairs.push([text, ''])
                 idx += 1
-                continue
             }
+            continue
         }
 
         if (role === 'assistant') {
             pairs.push(['', text])
-            idx += 1
         }
+
+        // Unconditional so an unexpected role can never spin the loop forever.
+        idx += 1
     }
 
     const oobaData: OobaData = {

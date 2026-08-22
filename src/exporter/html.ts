@@ -6,10 +6,10 @@ import { checkIfConversationStarted, getUserAvatar } from '../page'
 import templateHtml from '../template.html?raw'
 import { checkIfTemporaryChatIsExportable } from '../temporaryChat'
 import { transformContentReferences } from '../utils/citations'
-import { buildZipFileName, downloadFile, getFileNameWithFormat } from '../utils/download'
+import { buildZipFileName, createProjectFolderResolver, downloadFile, getFileNameWithFormat, reserveZipPath } from '../utils/download'
 import { fromMarkdown, toHtml } from '../utils/markdown'
 import { ScriptStorage } from '../utils/storage'
-import { standardizeLineBreaks } from '../utils/text'
+import { replaceAllLiteral, replaceLiteral, standardizeLineBreaks } from '../utils/text'
 import { dateStr, getColorScheme, timestamp, unixTimestampToISOString } from '../utils/utils'
 import type { ApiConversationWithId, ConversationNodeMessage, ConversationResult, ThinkingContent } from '../api'
 import type { ExportMeta } from '../ui/SettingContext'
@@ -44,26 +44,20 @@ export async function exportAllToHtml(fileNameFormat: string, apiConversations: 
     const userAvatar = await getUserAvatar()
 
     const zip = new JSZip()
-    const filenameMap = new Map<string, number>()
+    const takenPaths = new Map<string, number>()
+    const resolveFolder = createProjectFolderResolver()
     const enableThinking = ScriptStorage.get<boolean>(KEY_THINKING_ENABLED) ?? false
     const conversations = apiConversations.map(x => processConversation(x, { enableThinking }))
     conversations.forEach((conversation) => {
-        let fileName = getFileNameWithFormat(fileNameFormat, 'html', {
+        const fileName = getFileNameWithFormat(fileNameFormat, 'html', {
             title: conversation.title,
             chatId: conversation.id,
             createTime: conversation.createTime,
             updateTime: conversation.updateTime,
         })
-        if (filenameMap.has(fileName)) {
-            const count = filenameMap.get(fileName) ?? 1
-            filenameMap.set(fileName, count + 1)
-            fileName = `${fileName.slice(0, -5)} (${count}).html`
-        }
-        else {
-            filenameMap.set(fileName, 1)
-        }
+        const folder = resolveFolder(conversation.projectId, conversation.projectName)
         const content = conversationToHtml(conversation, userAvatar, metaList)
-        zip.file(fileName, content)
+        zip.file(reserveZipPath(takenPaths, folder, fileName, 'html'), content)
     })
 
     const blob = await zip.generateAsync({
@@ -188,15 +182,16 @@ function conversationToHtml(conversation: ConversationResult, avatar: string, me
     const _metaList = metaList
         ?.filter(x => !!x.name)
         .map(({ name, value }) => {
-            const val = value
-                .replace('{title}', title)
-                .replace('{date}', date)
-                .replace('{timestamp}', timestamp())
-                .replace('{source}', source)
-                .replace('{model}', model)
-                .replace('{mode_name}', modelSlug)
-                .replace('{create_time}', unixTimestampToISOString(createTime))
-                .replace('{update_time}', unixTimestampToISOString(updateTime))
+            const val = [
+                ['{title}', title],
+                ['{date}', date],
+                ['{timestamp}', timestamp()],
+                ['{source}', source],
+                ['{model}', model],
+                ['{mode_name}', modelSlug],
+                ['{create_time}', unixTimestampToISOString(createTime)],
+                ['{update_time}', unixTimestampToISOString(updateTime)],
+            ].reduce((acc, [token, replacement]) => replaceLiteral(acc, token, replacement), value)
 
             return [name, val] as const
         })
@@ -205,21 +200,26 @@ function conversationToHtml(conversation: ConversationResult, avatar: string, me
         ? `<details>
     <summary>Metadata</summary>
     <div class="metadata_container">
-        ${_metaList.map(([key, value]) => `<div class="metadata_item"><div>${key}</div><div>${value}</div></div>`).join('\n')}
+        ${_metaList.map(([key, value]) => `<div class="metadata_item"><div>${escapeHtml(key)}</div><div>${escapeHtml(value)}</div></div>`).join('\n')}
     </div>
 </details>`
         : ''
 
-    const html = templateHtml
-        .replaceAll('{{title}}', title)
-        .replaceAll('{{date}}', date)
-        .replaceAll('{{time}}', time)
-        .replaceAll('{{source}}', source)
-        .replaceAll('{{lang}}', lang)
-        .replaceAll('{{theme}}', theme)
-        .replaceAll('{{avatar}}', avatar)
-        .replaceAll('{{details}}', detailsHtml)
-        .replaceAll('{{content}}', conversationHtml)
+    // Every value here is substituted literally. `replaceAll` with a string
+    // replacement would reinterpret `$$`/`$&` in the conversation — see
+    // replaceAllLiteral. Titles are attacker-controlled text going into markup,
+    // so they are escaped; details/avatar/content are already HTML.
+    const html = [
+        ['{{title}}', escapeHtml(title)],
+        ['{{date}}', escapeHtml(date)],
+        ['{{time}}', escapeHtml(time)],
+        ['{{source}}', escapeHtml(source)],
+        ['{{lang}}', escapeHtml(lang)],
+        ['{{theme}}', escapeHtml(theme)],
+        ['{{avatar}}', avatar],
+        ['{{details}}', detailsHtml],
+        ['{{content}}', conversationHtml],
+    ].reduce((acc, [token, replacement]) => replaceAllLiteral(acc, token, replacement), templateHtml)
     return html
 }
 

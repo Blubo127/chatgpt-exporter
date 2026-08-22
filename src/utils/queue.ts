@@ -192,6 +192,11 @@ export class RequestQueue<T> {
                 requestObject.retries++
                 if (requestObject.retries > MAX_RETRIES) {
                     console.warn(`[Exporter] "${name}" skipped after ${MAX_RETRIES} retries`)
+                    // A skipped item still leaves the queue, so it has to count
+                    // towards `completed` — otherwise the progress bar stalls
+                    // short of the total for the rest of the batch.
+                    this.completed++
+                    this.progress(name, 'processing')
                     waitMs = 0 // skip — don't re-queue
                 }
                 else {

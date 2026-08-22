@@ -18,7 +18,7 @@ export async function exportToPng(fileNameFormat: string) {
 
     const effect = new Effect()
 
-    const thread = document.querySelector('#thread div:has(> [data-testid="conversation-turn-1"]')
+    const thread = document.querySelector('#thread div:has(> [data-testid="conversation-turn-1"])')
     if (!thread || thread.children.length === 0 || thread.scrollHeight < 50) {
         alert(i18n.t('Failed to export to PNG. Failed to find the element node.'))
         return false
@@ -103,8 +103,10 @@ export async function exportToPng(fileNameFormat: string) {
         const context = canvas?.getContext('2d')
         if (context) context.imageSmoothingEnabled = false
 
+        // `[^;]` without a quantifier only ate one character of the subtype and
+        // left the rest behind, producing `data:application/octet-streamng;...`
         const dataUrl = canvas?.toDataURL('image/png', 1)
-            .replace(/^data:image\/[^;]/, 'data:application/octet-stream')
+            .replace(/^data:image\/[^;]+/, 'data:application/octet-stream')
 
         /**
          * corrupted image
@@ -134,7 +136,6 @@ export async function exportToPng(fileNameFormat: string) {
     const chatId = getChatIdFromUrl() || undefined
     const fileName = getFileNameWithFormat(fileNameFormat, 'png', { chatId })
     downloadUrl(fileName, dataUrl)
-    window.URL.revokeObjectURL(dataUrl)
 
     return true
 }

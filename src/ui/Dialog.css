@@ -134,13 +134,6 @@
     right: 10px;
 }
 
-.Fieldset {
-    display: flex;
-    gap: 20px;
-    align-items: center;
-    margin-bottom: 15px;
-}
-
 .Label {
     font-size: 15px;
     color: #1a1523;
@@ -264,6 +257,44 @@
     vertical-align: middle;
 }
 
+/* Which project a conversation belongs to, in the merged "All conversations"
+   scope. Horizontal space is tight once both date columns are in, so this is
+   the first thing allowed to shrink — the title matters more. */
+.SelectItemProject {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.7rem;
+    padding: 1px 6px;
+    border-radius: 999px;
+    color: #6b7280;
+    background-color: rgba(107, 114, 128, 0.12);
+}
+
+.dark .SelectItemProject {
+    color: #9ca3af;
+    background-color: rgba(156, 163, 175, 0.16);
+}
+
+/* Non-fatal partial-failure notice: one project's list failed while the rest
+   loaded. Deliberately not an error state — the dialog stays usable. */
+.ListWarning {
+    margin-bottom: 8px;
+    padding: 6px 10px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    color: #92400e;
+    background-color: #fef3c7;
+}
+
+.dark .ListWarning {
+    color: #fcd34d;
+    background-color: rgba(146, 64, 14, 0.25);
+}
+
 .SelectItemMeta {
     flex-shrink: 0;
     font-size: 0.7rem;
@@ -333,6 +364,8 @@
     .DialogContent { max-height: 90vh; }
     .SelectListHeaderCell:last-child { display: none; }
     .SelectItemMeta:last-child { display: none; }
+    /* Narrow screens keep the title readable over the project tag */
+    .SelectItemProject { max-width: 4.5rem; }
     .ActionBar { justify-content: flex-end; }
     .ActionBar > .Select { width: 100%; }
     .ActionBar > .flex-grow { display: none; }

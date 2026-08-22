@@ -84,8 +84,25 @@ export function timestamp() {
     return new Date().toISOString().replace(/:/g, '-').replace(/\..+/, '')
 }
 
+/**
+ * ChatGPT signals dark mode with a `dark` class on <html>; the inline
+ * `color-scheme` style it used to also set is no longer always present, and
+ * reading only that returned '' — which made every HTML export land on
+ * `data-theme=""`, matching neither theme rule in the template. Check the
+ * class first and keep the old signals as fallbacks.
+ */
 export function getColorScheme(): 'light' | 'dark' {
-    return document.documentElement.style.getPropertyValue('color-scheme') as 'light' | 'dark'
+    const root = document.documentElement
+    if (root.classList.contains('dark')) return 'dark'
+    if (root.classList.contains('light')) return 'light'
+
+    const inline = root.style.getPropertyValue('color-scheme').trim()
+    if (inline === 'dark' || inline === 'light') return inline
+
+    const computed = getComputedStyle(root).getPropertyValue('color-scheme').trim()
+    if (computed === 'dark' || computed === 'light') return computed
+
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
 export function unixTimestampToISOString(timestamp: number) {

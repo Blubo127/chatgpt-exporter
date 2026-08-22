@@ -5,10 +5,10 @@ import i18n from '../i18n'
 import { checkIfConversationStarted } from '../page'
 import { checkIfTemporaryChatIsExportable } from '../temporaryChat'
 import { transformContentReferences } from '../utils/citations'
-import { buildZipFileName, downloadFile, getFileNameWithFormat } from '../utils/download'
+import { buildZipFileName, createProjectFolderResolver, downloadFile, getFileNameWithFormat, reserveZipPath } from '../utils/download'
 import { fromMarkdown, toMarkdown } from '../utils/markdown'
 import { ScriptStorage } from '../utils/storage'
-import { standardizeLineBreaks } from '../utils/text'
+import { replaceLiteral, standardizeLineBreaks } from '../utils/text'
 import { dateStr, timestamp, unixTimestampToISOString } from '../utils/utils'
 import type { ApiConversationWithId, Citation, ConversationNodeMessage, ConversationResult, ThinkingContent } from '../api'
 import type { ExportMeta } from '../ui/SettingContext'
@@ -39,26 +39,20 @@ export async function exportToMarkdown(fileNameFormat: string, metaList: ExportM
 
 export async function exportAllToMarkdown(fileNameFormat: string, apiConversations: ApiConversationWithId[], metaList?: ExportMeta[], projectName?: string, partIndex?: number, totalParts?: number) {
     const zip = new JSZip()
-    const filenameMap = new Map<string, number>()
+    const takenPaths = new Map<string, number>()
+    const resolveFolder = createProjectFolderResolver()
     const enableThinking = ScriptStorage.get<boolean>(KEY_THINKING_ENABLED) ?? false
     const conversations = apiConversations.map(x => processConversation(x, { enableThinking }))
     conversations.forEach((conversation) => {
-        let fileName = getFileNameWithFormat(fileNameFormat, 'md', {
+        const fileName = getFileNameWithFormat(fileNameFormat, 'md', {
             title: conversation.title,
             chatId: conversation.id,
             createTime: conversation.createTime,
             updateTime: conversation.updateTime,
         })
-        if (filenameMap.has(fileName)) {
-            const count = filenameMap.get(fileName) ?? 1
-            filenameMap.set(fileName, count + 1)
-            fileName = `${fileName.slice(0, -3)} (${count}).md`
-        }
-        else {
-            filenameMap.set(fileName, 1)
-        }
+        const folder = resolveFolder(conversation.projectId, conversation.projectName)
         const content = conversationToMarkdown(conversation, metaList)
-        zip.file(fileName, content)
+        zip.file(reserveZipPath(takenPaths, folder, fileName, 'md'), content)
     })
 
     const blob = await zip.generateAsync({
@@ -85,15 +79,16 @@ function conversationToMarkdown(conversation: ConversationResult, metaList?: Exp
     const _metaList = metaList
         ?.filter(x => !!x.name)
         .map(({ name, value }) => {
-            const val = value
-                .replace('{title}', title)
-                .replace('{date}', dateStr())
-                .replace('{timestamp}', timestamp())
-                .replace('{source}', source)
-                .replace('{model}', model)
-                .replace('{model_name}', modelSlug)
-                .replace('{create_time}', unixTimestampToISOString(createTime))
-                .replace('{update_time}', unixTimestampToISOString(updateTime))
+            const val = [
+                ['{title}', title],
+                ['{date}', dateStr()],
+                ['{timestamp}', timestamp()],
+                ['{source}', source],
+                ['{model}', model],
+                ['{model_name}', modelSlug],
+                ['{create_time}', unixTimestampToISOString(createTime)],
+                ['{update_time}', unixTimestampToISOString(updateTime)],
+            ].reduce((acc, [token, replacement]) => replaceLiteral(acc, token, replacement), value)
 
             return `${name}: ${val}`
         })
@@ -213,6 +208,10 @@ function transformFootNotes(
 
         return match
     })
+
+    // Most messages have no citations at all; appending unconditionally left a
+    // blank block at the end of every assistant message.
+    if (citationList.length === 0) return output
 
     const citationText = citationList.map((citation) => {
         const citeIndex = citation.metadata?.extra?.cited_message_idx ?? 1

@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
-import { archiveConversation, deleteConversation, fetchAllConversations, fetchConversation, fetchConversationsPage, fetchProjects, probeApi } from '../api'
+import { archiveConversation, deleteConversation, fetchAllConversations, fetchConversation, fetchConversationsPage, fetchMergedConversations, fetchProjects, planMergedSources, probeApi } from '../api'
 import { EXPORT_OPERATION_BATCH, KEY_EXPORTED_UPDATE_TIMES } from '../constants'
 import { exportAllToHtml } from '../exporter/html'
 import { exportAllToJson, exportAllToOfficialJson } from '../exporter/json'
@@ -12,7 +12,7 @@ import { sleep } from '../utils/utils'
 import { CheckBox } from './CheckBox'
 import { IconCross, IconLoading, IconUpload } from './Icons'
 import { useSettingContext } from './SettingContext'
-import type { ApiConversationItem, ApiConversationWithId, ApiProjectInfo } from '../api'
+import type { ApiConversationItem, ApiConversationWithId, ApiProjectInfo, MergedWalkState } from '../api'
 import type { FC } from '../type'
 import type { ChangeEvent } from 'preact/compat'
 
@@ -21,6 +21,28 @@ import type { ChangeEvent } from 'preact/compat'
  * Lets the parent gate ESC / outside-click dismissal without lifting state.
  */
 const exportingRef = { current: false }
+
+/**
+ * What the project dropdown is currently scoped to.
+ *
+ * `SCOPE_ALL` really does mean everything — the main history plus every project,
+ * merged. It used to be labelled "All conversations" while only ever fetching
+ * `/conversations`, which on a Team account hides the majority of chats because
+ * they live inside projects. `SCOPE_NO_PROJECT` is that old behaviour, kept
+ * under the name it originally shipped with.
+ */
+type ConversationScope = string
+const SCOPE_ALL = '__all__'
+const SCOPE_NO_PROJECT = '__no_project__'
+
+/**
+ * In merged mode the limit applies per list rather than to the run as a whole:
+ * a main history larger than the limit would otherwise consume a shared budget
+ * before the first project was reached, which is the bug this scope exists to
+ * fix. This multiplier is only a circuit breaker for pathological workspaces,
+ * and "load more" resumes from wherever it stopped.
+ */
+const MERGED_GLOBAL_CAP_FACTOR = 5
 
 // ---------------------------------------------------------------------------
 // Utilities
@@ -101,8 +123,8 @@ function textSearch(title: string, query: string): boolean {
 
 interface ProjectSelectProps {
     projects: ApiProjectInfo[]
-    selected: string | null
-    setSelected: (projectId: string | null) => void
+    selected: ConversationScope
+    setSelected: (scope: ConversationScope) => void
     disabled: boolean
     loading: boolean
 }
@@ -118,13 +140,11 @@ const ProjectSelect: FC<ProjectSelectProps> = ({ projects, selected, setSelected
                 <select
                     disabled={disabled}
                     className="Select"
-                    value={selected ?? ''}
-                    onChange={(e) => {
-                        const val = e.currentTarget.value
-                        setSelected(val || null)
-                    }}
+                    value={selected}
+                    onChange={e => setSelected(e.currentTarget.value)}
                 >
-                    <option value="">{t('All conversations')}</option>
+                    <option value={SCOPE_ALL}>{t('All conversations')}</option>
+                    <option value={SCOPE_NO_PROJECT}>{t('(no project)')}</option>
                     {projects.map(project => (
                         <option key={project.id} value={project.id}>{project.display.name}</option>
                     ))}
@@ -166,7 +186,8 @@ const ConversationSelect: FC<ConversationSelectProps> = ({
     const filtered = useMemo(() => {
         let result = conversations
         const q = query.trim()
-        if (q) result = result.filter(c => textSearch(c.title, q))
+        // Match the project too, so a merged list can be narrowed to one project
+        if (q) result = result.filter(c => textSearch(c.title, q) || textSearch(c.projectName ?? '', q))
         const dir = sortDir === 'asc' ? 1 : -1
         return [...result].sort((a, b) => {
             if (sortField === 'title') {
@@ -343,6 +364,9 @@ const ConversationSelect: FC<ConversationSelectProps> = ({
                                 }}
                             />
                             {c.is_starred && <span title="Starred" style={{ color: '#f59e0b', flexShrink: 0 }}>★</span>}
+                            {c.projectName && (
+                                <span className="SelectItemProject" title={c.projectName}>{c.projectName}</span>
+                            )}
                             <span
                                 className={`SelectItemMeta${sortField === 'create_time' ? ' SelectItemMetaActive' : ''}`}
                                 title={`Created: ${c.create_time ?? '—'}`}
@@ -395,17 +419,27 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const conversations = exportSource === 'API' ? apiConversations : localConversations
 
     const [projects, setProjects] = useState<ApiProjectInfo[]>([])
-    const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null)
-    const [projectsLoading, setProjectsLoading] = useState(false)
-    const selectedProject = projects.find(p => p.id === selectedProjectId) ?? null
+    const [scope, setScope] = useState<ConversationScope>(SCOPE_ALL)
+    // Starts true: projects are always fetched on mount, and the state update from
+    // that effect is not visible to the load effect in the same commit. Seeding it
+    // false made the first pass walk with an empty project array before correcting
+    // itself — a wasted request against an endpoint we are trying not to hammer.
+    const [projectsLoading, setProjectsLoading] = useState(true)
+    const [projectsError, setProjectsError] = useState('')
+    const selectedProject = projects.find(p => p.id === scope) ?? null
 
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
+    /** Non-fatal: individual lists that failed while the rest of the merge succeeded */
+    const [warnings, setWarnings] = useState<string[]>([])
     const [processing, setProcessing] = useState(false)
 
     const [selected, setSelected] = useState<ApiConversationItem[]>([])
     const [exportType, setExportType] = useState(exportAllOptions[0].label)
-    const disabled = processing || !!error || selected.length === 0
+    // Deliberately not gated on `error`: an empty list already disables everything
+    // via `selected.length`, whereas keeping `!!error` here meant one stale failure
+    // left the dialog permanently unusable.
+    const disabled = processing || selected.length === 0
 
     // "Load more" state
     const [hasMore, setHasMore] = useState(false)
@@ -433,13 +467,27 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const cancelledRef = useRef(false)
     /** Incremented on each new fetch; callbacks check this to discard stale results after remount */
     const fetchGenRef = useRef(0)
+    /** Where "load more" resumes for a single-list scope: numeric offset, or an opaque project cursor */
+    const nextPositionRef = useRef<string | number>(0)
+    /** Where "load more" resumes for the merged scope: one cursor per source */
+    const mergedStateRef = useRef<MergedWalkState | null>(null)
 
     const onUpload = useCallback((e: ChangeEvent<HTMLInputElement>) => {
         const file = (e.target as HTMLInputElement)?.files?.[0]
         if (!file) return
         const fileReader = new FileReader()
         fileReader.onload = () => {
-            const data = JSON.parse(fileReader.result as string)
+            // A file that is not JSON at all throws here, which previously
+            // escaped as an unhandled rejection and left the dialog silent
+            // instead of showing the "invalid format" message below.
+            let data: unknown
+            try {
+                data = JSON.parse(fileReader.result as string)
+            }
+            catch {
+                alert(t('Invalid File Format'))
+                return
+            }
             if (!Array.isArray(data)) {
                 alert(t('Invalid File Format'))
                 return
@@ -448,13 +496,26 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             setExportSource('Local')
             setLocalConversations(data)
         }
+        fileReader.onerror = () => alert(t('Invalid File Format'))
         fileReader.readAsText(file)
     }, [t])
 
     const startApiBatch = useCallback((chunk: ApiConversationItem[]) => {
         requestQueue.clear()
-        chunk.forEach(({ id, title }) => {
-            requestQueue.add({ name: title, request: () => fetchConversation(id, exportType !== 'JSON') })
+        chunk.forEach((item) => {
+            requestQueue.add({
+                name: item.title,
+                request: async () => {
+                    const conversation = await fetchConversation(item.id, exportType !== 'JSON')
+                    // Only the list item knows which project a conversation was
+                    // listed under, so carry it across for per-project grouping.
+                    // Assigned rather than spread: an object literal would trip
+                    // the excess property check.
+                    conversation.projectId = item.projectId
+                    conversation.projectName = item.projectName
+                    return conversation
+                },
+            })
         })
         requestQueue.start()
     }, [requestQueue, exportType])
@@ -506,6 +567,8 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             const partIndex = batchIdx + 1
             const callback = exportAllOptions.find(o => o.label === exportType)?.callback
             if (callback && results.length > 0) {
+                // Only a single-project scope names the archive after a project; in
+                // merged mode the per-project folders inside it carry that identity.
                 await callback(format, results, metaList, selectedProject?.display.name, partIndex, totalBatches)
                 // Only conversations that were actually exported successfully get recorded
                 markExported(results)
@@ -526,6 +589,14 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     useEffect(() => {
         const off = archiveQueue.on('done', () => {
             setProcessing(false)
+            // stop() also emits 'done', so a cancelled run lands here with most of
+            // the selection untouched — reporting success and dropping those rows
+            // from the list would hide conversations that still exist.
+            if (cancelledRef.current) {
+                cancelledRef.current = false
+                exportingRef.current = false
+                return
+            }
             setApiConversations(prev => prev.filter(c => !selected.some(s => s.id === c.id)))
             setSelected([])
             alert(t('Conversation Archived Message'))
@@ -536,6 +607,11 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     useEffect(() => {
         const off = deleteQueue.on('done', () => {
             setProcessing(false)
+            if (cancelledRef.current) {
+                cancelledRef.current = false
+                exportingRef.current = false
+                return
+            }
             setApiConversations(prev => prev.filter(c => !selected.some(s => s.id === c.id)))
             setSelected([])
             alert(t('Conversation Deleted Message'))
@@ -553,7 +629,11 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const exportAllFromApi = useCallback(() => {
         if (disabled) return
         cancelledRef.current = false
-        const chunks = chunkArray(selected, EXPORT_OPERATION_BATCH)
+        // Group by project before slicing so each project's conversations stay
+        // contiguous and span as few part-NN archives as possible. Array.sort is
+        // stable, so ties keep the order the user sees in the list.
+        const ordered = [...selected].sort((a, b) => (a.projectName ?? '').localeCompare(b.projectName ?? ''))
+        const chunks = chunkArray(ordered, EXPORT_OPERATION_BATCH)
         pendingBatchesRef.current = chunks
         batchIndexRef.current = 0
         totalBatchesRef.current = chunks.length
@@ -578,12 +658,14 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
         const chunks = chunkArray(results, EXPORT_OPERATION_BATCH)
         setProcessing(true)
         for (let i = 0; i < chunks.length; i++) {
-            await callback(format, chunks[i], metaList, selectedProject?.display.name, i + 1, chunks.length)
+            // No project name: this came from an uploaded conversations.json and has
+            // nothing to do with whatever project the dropdown happens to be on.
+            await callback(format, chunks[i], metaList, undefined, i + 1, chunks.length)
             markExported(chunks[i])
             if (i < chunks.length - 1) await sleep(400)
         }
         setProcessing(false)
-    }, [disabled, selected, localConversations, exportAllOptions, exportType, format, metaList, selectedProject])
+    }, [disabled, selected, localConversations, exportAllOptions, exportType, format, metaList])
 
     const exportAll = useMemo(() => {
         return exportSource === 'API' ? exportAllFromApi : exportAllFromLocal
@@ -592,6 +674,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const deleteAll = useCallback(() => {
         if (disabled) return
         if (!confirm(t('Conversation Delete Alert'))) return
+        cancelledRef.current = false
         deleteQueue.clear()
         selected.forEach(({ id, title }) => {
             deleteQueue.add({ name: title, request: () => deleteConversation(id) })
@@ -602,6 +685,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const archiveAll = useCallback(() => {
         if (disabled) return
         if (!confirm(t('Conversation Archive Alert'))) return
+        cancelledRef.current = false
         archiveQueue.clear()
         selected.forEach(({ id, title }) => {
             archiveQueue.add({ name: title, request: () => archiveConversation(id) })
@@ -629,44 +713,155 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     // Fetch projects on mount
     useEffect(() => {
         setProjectsLoading(true)
+        setProjectsError('')
         fetchProjects()
             .then(setProjects)
-            .catch(err => console.error('Error fetching projects:', err))
+            .catch((err) => {
+                console.error('Error fetching projects:', err)
+                // Swallowing this used to degrade the merged scope silently to
+                // main-list-only, which looks exactly like the bug it fixes.
+                setProjectsError(err instanceof Error ? err.message : String(err))
+            })
             .finally(() => setProjectsLoading(false))
     }, [])
 
-    // Auto-load conversations on dialog open (or when project changes)
+    /** Append only ids we do not already hold — merged sources can overlap. */
+    const appendConversations = useCallback((batch: ApiConversationItem[]) => {
+        setApiConversations((prev) => {
+            const seen = new Set(prev.map(c => c.id))
+            const novel = batch.filter(c => !seen.has(c.id))
+            return novel.length > 0 ? [...prev, ...novel] : prev
+        })
+    }, [])
+
+    // Auto-load conversations on dialog open (or when the scope changes)
     useEffect(() => {
+        // Invalidates whatever generation is live, so a StrictMode double-invoke or
+        // a fast dropdown toggle can never leave two walks running at once.
+        const abort = () => {
+            fetchGenRef.current++
+        }
+
+        // The merged scope needs the project list, which arrives asynchronously.
+        // Wait it out rather than walking with an empty project array — but keep
+        // the list in its loading state, or the dialog opens to a blank panel
+        // with no indication that anything is happening.
+        if (scope === SCOPE_ALL && projectsLoading) {
+            setLoading(true)
+            return abort
+        }
+
         const gen = ++fetchGenRef.current
         const alive = () => gen === fetchGenRef.current
         setSelected([])
         setApiConversations([])
         setHasMore(false)
         setTotalAvailable(null)
+        // Neither of these was ever reset, so a single failure stuck around forever
+        setError('')
+        setWarnings([])
         setLoading(true)
-        fetchAllConversations(
-            selectedProjectId,
-            exportAllLimit,
-            (batch) => { if (alive()) setApiConversations(prev => [...prev, ...batch]) },
-            (hasMore) => { if (alive()) setHasMore(hasMore) },
-        )
+        nextPositionRef.current = 0
+        mergedStateRef.current = null
+
+        const run = async () => {
+            if (scope === SCOPE_ALL) {
+                const state = planMergedSources(projects)
+                mergedStateRef.current = state
+                const { hasMore } = await fetchMergedConversations(
+                    state,
+                    exportAllLimit,
+                    exportAllLimit * MERGED_GLOBAL_CAP_FACTOR,
+                    {
+                        onBatch: (batch) => { if (alive()) appendConversations(batch) },
+                        onSourceError: (source) => {
+                            // Store the raw name and translate at render time, so `t`
+                            // does not have to be a dependency of this effect — its
+                            // identity changes on language switch and would restart
+                            // the whole walk.
+                            if (alive()) setWarnings(prev => [...prev, source.projectName ?? ''])
+                        },
+                        // Checked before every request, so switching scope stops the
+                        // walk instead of leaving it firing requests nobody wants.
+                        isCancelled: () => !alive(),
+                    },
+                )
+                if (alive()) setHasMore(hasMore)
+                return
+            }
+
+            const project = scope === SCOPE_NO_PROJECT ? null : scope
+            await fetchAllConversations(
+                project,
+                exportAllLimit,
+                (batch) => { if (alive()) appendConversations(batch) },
+                (hasMore, nextPosition) => {
+                    if (!alive()) return
+                    setHasMore(hasMore)
+                    nextPositionRef.current = nextPosition
+                },
+            )
+        }
+
+        run()
             .catch((err: Error) => {
                 if (!alive()) return
                 console.error('Error fetching conversations:', err)
                 setError(err.message || 'Failed to load conversations')
             })
             .finally(() => { if (alive()) setLoading(false) })
-    }, [exportAllLimit, selectedProjectId])
+
+        return abort
+    }, [exportAllLimit, scope, projects, projectsLoading, appendConversations])
 
     const loadMore = useCallback(async () => {
         if (loadingMore) return
         setLoadingMore(true)
+        // Same generation guard the load effect uses, so closing the dialog or
+        // switching scope stops this walk instead of letting it run on unmounted.
+        const gen = fetchGenRef.current
+        const alive = () => gen === fetchGenRef.current
         try {
-            const page = await fetchConversationsPage(selectedProjectId, apiConversations.length, EXPORT_OPERATION_BATCH)
-            setApiConversations(prev => [...prev, ...page.items])
+            const mergedState = mergedStateRef.current
+            if (scope === SCOPE_ALL && mergedState) {
+                // Resume the same per-source cursors; each unfinished list gets
+                // another slice of budget.
+                const { hasMore } = await fetchMergedConversations(
+                    mergedState,
+                    EXPORT_OPERATION_BATCH,
+                    EXPORT_OPERATION_BATCH * MERGED_GLOBAL_CAP_FACTOR,
+                    {
+                        onBatch: (batch) => { if (alive()) appendConversations(batch) },
+                        // Same reporting as the initial walk, or a project that only
+                        // fails on the second page fails silently.
+                        onSourceError: (source) => {
+                            if (alive()) setWarnings(prev => [...prev, source.projectName ?? ''])
+                        },
+                        isCancelled: () => !alive(),
+                    },
+                )
+                if (alive()) setHasMore(hasMore)
+                return
+            }
+
+            // Project pages are addressed by an opaque cursor, so resume from the
+            // position the previous fetch reported. Passing the item count worked
+            // only for the main list and made projects re-serve their first page.
+            const project = scope === SCOPE_NO_PROJECT ? null : scope
+            const page = await fetchConversationsPage(project, nextPositionRef.current, EXPORT_OPERATION_BATCH)
+            // Belt and braces: pages can still overlap, and a duplicate id
+            // collides on the list `key` and double-counts the export.
+            const seen = new Set(apiConversations.map(c => c.id))
+            const novel = page.items.filter(c => !seen.has(c.id))
+            if (novel.length > 0) setApiConversations(prev => [...prev, ...novel])
+
+            nextPositionRef.current = project
+                ? (page.cursor ?? nextPositionRef.current)
+                : apiConversations.length + page.items.length
             if (page.total !== null) setTotalAvailable(page.total)
             setHasMore(
-                page.items.length >= EXPORT_OPERATION_BATCH
+                novel.length > 0
+                && page.items.length >= EXPORT_OPERATION_BATCH
                 && (page.total === null || apiConversations.length + page.items.length < page.total),
             )
         }
@@ -676,7 +871,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
         finally {
             setLoadingMore(false)
         }
-    }, [loadingMore, apiConversations.length, selectedProjectId])
+    }, [loadingMore, apiConversations, scope, appendConversations])
 
     const totalBatches = Math.ceil(selected.length / EXPORT_OPERATION_BATCH) || 1
 
@@ -750,11 +945,21 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             {exportSource === 'API' && (
                 <ProjectSelect
                     projects={projects}
-                    selected={selectedProjectId}
-                    setSelected={setSelectedProjectId}
+                    selected={scope}
+                    setSelected={setScope}
                     disabled={processing}
                     loading={projectsLoading}
                 />
+            )}
+            {/* Non-blocking: the rest of the merge succeeded, so the dialog stays usable */}
+            {exportSource === 'API' && (projectsError || warnings.length > 0) && (
+                <div className="ListWarning" role="status">
+                    {projectsError
+                        ? t('Failed to load project list')
+                        : t('Some lists failed to load', {
+                            names: warnings.map(name => name || t('(no project)')).join(', '),
+                        })}
+                </div>
             )}
             <ConversationSelect
                 conversations={conversations}
@@ -824,8 +1029,11 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
                                 : progress.currentName}
                         </span>
                         <span className="shrink-0 tabular-nums text-sm text-gray-500 dark:text-gray-400">
+                            {/* i18next interpolates {{current}}/{{total}} itself and blanks out any
+                                variable it was not given, so these have to be passed to t():
+                                post-hoc .replace() on the result only ever saw "Batch /". */}
                             {progress.totalBatches > 1
-                                ? `${t('Batch progress').replace('{{current}}', String(progress.batchIndex + 1)).replace('{{total}}', String(progress.totalBatches))} \u00B7 ${progress.completed}/${progress.total}`
+                                ? `${t('Batch progress', { current: progress.batchIndex + 1, total: progress.totalBatches })} \u00B7 ${progress.completed}/${progress.total}`
                                 : `${progress.completed}/${progress.total}`}
                         </span>
                         <button

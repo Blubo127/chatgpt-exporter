@@ -4,7 +4,7 @@ import i18n from '../i18n'
 import { checkIfConversationStarted } from '../page'
 import { checkIfTemporaryChatIsExportable } from '../temporaryChat'
 import { convertToOoba, convertToTavern } from '../utils/conversion'
-import { buildJsonBatchFileName, buildZipFileName, downloadFile, getFileNameWithFormat } from '../utils/download'
+import { buildJsonBatchFileName, buildZipFileName, createProjectFolderResolver, downloadFile, getFileNameWithFormat, reserveZipPath } from '../utils/download'
 import type { ApiConversationWithId } from '../api'
 import type { ExportMeta } from '../ui/SettingContext'
 import type { PartInfo } from '../utils/download'
@@ -78,6 +78,11 @@ export async function exportToOoba(fileNameFormat: string) {
     return true
 }
 
+/**
+ * Writes one flat array, deliberately without per-project folders: this format
+ * is meant to stay byte-compatible with OpenAI's own `conversations.json` so it
+ * can be re-imported here and elsewhere. Pick "JSON (ZIP)" for a foldered export.
+ */
 export async function exportAllToOfficialJson(_fileNameFormat: string, apiConversations: ApiConversationWithId[], _metaList?: ExportMeta[], projectName?: string, partIndex?: number, totalParts?: number) {
     const partInfo: PartInfo | undefined = (partIndex != null && totalParts != null)
         ? { part: partIndex, total: totalParts }
@@ -90,28 +95,22 @@ export async function exportAllToOfficialJson(_fileNameFormat: string, apiConver
 
 export async function exportAllToJson(fileNameFormat: string, apiConversations: ApiConversationWithId[], _metaList?: ExportMeta[], projectName?: string, partIndex?: number, totalParts?: number) {
     const zip = new JSZip()
-    const filenameMap = new Map<string, number>()
+    const takenPaths = new Map<string, number>()
+    const resolveFolder = createProjectFolderResolver()
     const conversations = apiConversations.map(x => ({
         conversation: processConversation(x),
         rawConversation: x,
     }))
     conversations.forEach(({ conversation, rawConversation }) => {
-        let fileName = getFileNameWithFormat(fileNameFormat, 'json', {
+        const fileName = getFileNameWithFormat(fileNameFormat, 'json', {
             title: conversation.title,
             chatId: conversation.id,
             createTime: conversation.createTime,
             updateTime: conversation.updateTime,
         })
-        if (filenameMap.has(fileName)) {
-            const count = filenameMap.get(fileName) ?? 1
-            filenameMap.set(fileName, count + 1)
-            fileName = `${fileName.slice(0, -5)} (${count}).json`
-        }
-        else {
-            filenameMap.set(fileName, 1)
-        }
+        const folder = resolveFolder(conversation.projectId, conversation.projectName)
         const content = conversationToJson(rawConversation)
-        zip.file(fileName, content)
+        zip.file(reserveZipPath(takenPaths, folder, fileName, 'json'), content)
     })
 
     const blob = await zip.generateAsync({
@@ -129,6 +128,18 @@ export async function exportAllToJson(fileNameFormat: string, apiConversations: 
     return true
 }
 
+/**
+ * `projectId`/`projectName` are our own annotations, transplanted from the list
+ * item so exports can group by project. They are not part of ChatGPT's payload
+ * and must not leak into the JSON output, which is meant to round-trip against
+ * OpenAI's `conversations.json`.
+ */
+function stripAnnotation({ projectId: _projectId, projectName: _projectName, ...rest }: ApiConversationWithId) {
+    return rest
+}
+
 function conversationToJson(conversation: ApiConversationWithId | ApiConversationWithId[]) {
-    return JSON.stringify(conversation)
+    return JSON.stringify(
+        Array.isArray(conversation) ? conversation.map(stripAnnotation) : stripAnnotation(conversation),
+    )
 }
