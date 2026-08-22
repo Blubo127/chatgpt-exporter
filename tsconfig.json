@@ -3,12 +3,17 @@
     "target": "ESNext",
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
-    "lib": ["ESNext", "DOM"],
+    "lib": [
+      "ESNext",
+      "DOM"
+    ],
     "useDefineForClassFields": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "resolveJsonModule": true,
-    "types": ["vite/client"],
+    "types": [
+      "vite/client"
+    ],
     "strict": true,
     "strictNullChecks": true,
     "noImplicitAny": true,
@@ -25,6 +30,8 @@
     "src",
     "src/locales/*.json",
     "package.json",
-    "vite.config.ts"
+    "vite.config.ts",
+    "build",
+    "vite.config.extension.ts"
   ]
 }

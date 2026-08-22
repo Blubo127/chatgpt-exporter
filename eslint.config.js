@@ -6,7 +6,8 @@ export default pionxzh(
         react: true,
         vue: false,
         yaml: false,
-        ignores: ['*.md', '.release-please-manifest.json'],
+        // dist is ignored by the preset; dist-extension is a build output too.
+        ignores: ['*.md', '.release-please-manifest.json', 'dist-extension'],
     },
     {
         rules: {
