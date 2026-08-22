@@ -61,5 +61,6 @@
   "Load more conversations": "Muat {{n}} lagi",
   "Load more conversations remaining": "Muat {{n}} lagi · tersisa {{remaining}}",
   "Failed to load project list": "Tidak dapat memuat daftar proyek, percakapan dalam proyek mungkin hilang.",
-  "Some lists failed to load": "Beberapa daftar gagal dimuat: {{names}}"
+  "Some lists failed to load": "Beberapa daftar gagal dimuat: {{names}}",
+  "Export failed": "Ekspor terhenti: {{reason}}"
 }

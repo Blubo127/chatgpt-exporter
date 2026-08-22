@@ -61,5 +61,6 @@
   "Load more conversations": "再載入 {{n}} 筆",
   "Load more conversations remaining": "再載入 {{n}} 筆 · 剩餘 {{remaining}} 筆",
   "Failed to load project list": "無法載入專案列表，專案中的對話可能缺失。",
-  "Some lists failed to load": "部分列表載入失敗：{{names}}"
+  "Some lists failed to load": "部分列表載入失敗：{{names}}",
+  "Export failed": "匯出已中斷：{{reason}}"
 }

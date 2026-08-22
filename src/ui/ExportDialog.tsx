@@ -432,6 +432,8 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const [error, setError] = useState('')
     /** Non-fatal: individual lists that failed while the rest of the merge succeeded */
     const [warnings, setWarnings] = useState<string[]>([])
+    /** Why a bulk export stopped early, if it did */
+    const [exportError, setExportError] = useState('')
     const [processing, setProcessing] = useState(false)
 
     const [selected, setSelected] = useState<ApiConversationItem[]>([])
@@ -577,21 +579,38 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             const totalBatches = totalBatchesRef.current
             const partIndex = batchIdx + 1
             const callback = exportAllOptions.find(o => o.label === exportType)?.callback
-            if (callback && results.length > 0) {
-                // Only a single-project scope names the archive after a project; in
-                // merged mode the per-project folders inside it carry that identity.
-                await callback(format, results, metaList, selectedProject?.display.name, partIndex, totalBatches)
-                // Only conversations that were actually exported successfully get recorded
-                markExported(results)
-            }
-            if (partIndex < totalBatches) {
-                await sleep(400)
-                batchIndexRef.current++
-                const nextChunk = pendingBatchesRef.current[batchIndexRef.current]
-                if (nextChunk) startApiBatch(nextChunk)
-            }
-            else {
+
+            // mitt invokes this handler without awaiting it, so anything that
+            // throws in here became an unhandled rejection: the next batch never
+            // started, `processing` was never cleared, and the dialog simply sat
+            // at 100/N with no indication of what went wrong.
+            try {
+                if (callback && results.length > 0) {
+                    // Only a single-project scope names the archive after a project; in
+                    // merged mode the per-project folders inside it carry that identity.
+                    await callback(format, results, metaList, selectedProject?.display.name, partIndex, totalBatches)
+                    // Only conversations that were actually exported successfully get recorded
+                    markExported(results)
+                }
+
+                if (partIndex < totalBatches) {
+                    await sleep(400)
+                    batchIndexRef.current++
+                    const nextChunk = pendingBatchesRef.current[batchIndexRef.current]
+                    // A missing chunk would otherwise leave `processing` stuck on
+                    // forever, which is the same silent hang by another route.
+                    if (nextChunk) {
+                        startApiBatch(nextChunk)
+                        return
+                    }
+                }
                 setProcessing(false)
+            }
+            catch (err) {
+                console.error('[Exporter] Export batch failed:', err)
+                setExportError(err instanceof Error ? err.message : String(err))
+                setProcessing(false)
+                exportingRef.current = false
             }
         })
         return () => off()
@@ -640,6 +659,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     const exportAllFromApi = useCallback(() => {
         if (disabled) return
         cancelledRef.current = false
+        setExportError('')
         // Group by project before slicing so each project's conversations stay
         // contiguous and span as few part-NN archives as possible. Array.sort is
         // stable, so ties keep the order the user sees in the list.
@@ -668,14 +688,25 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
         if (!callback) return
         const chunks = chunkArray(results, EXPORT_OPERATION_BATCH)
         setProcessing(true)
-        for (let i = 0; i < chunks.length; i++) {
-            // No project name: this came from an uploaded conversations.json and has
-            // nothing to do with whatever project the dropdown happens to be on.
-            await callback(format, chunks[i], metaList, undefined, i + 1, chunks.length)
-            markExported(chunks[i])
-            if (i < chunks.length - 1) await sleep(400)
+        setExportError('')
+        try {
+            for (let i = 0; i < chunks.length; i++) {
+                // No project name: this came from an uploaded conversations.json and has
+                // nothing to do with whatever project the dropdown happens to be on.
+                await callback(format, chunks[i], metaList, undefined, i + 1, chunks.length)
+                markExported(chunks[i])
+                if (i < chunks.length - 1) await sleep(400)
+            }
         }
-        setProcessing(false)
+        catch (err) {
+            // Same trap as the API path: without this the dialog stays "processing"
+            // for good and never says why.
+            console.error('[Exporter] Export batch failed:', err)
+            setExportError(err instanceof Error ? err.message : String(err))
+        }
+        finally {
+            setProcessing(false)
+        }
     }, [disabled, selected, localConversations, exportAllOptions, exportType, format, metaList])
 
     const exportAll = useMemo(() => {
@@ -961,6 +992,11 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
                     disabled={processing}
                     loading={projectsLoading}
                 />
+            )}
+            {exportError && (
+                <div className="ListWarning ListError" role="alert">
+                    {t('Export failed', { reason: exportError })}
+                </div>
             )}
             {/* Non-blocking: the rest of the merge succeeded, so the dialog stays usable */}
             {exportSource === 'API' && (projectsError || warnings.length > 0) && (

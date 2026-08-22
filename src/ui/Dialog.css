@@ -290,6 +290,17 @@
     background-color: #fef3c7;
 }
 
+/* Same shape as ListWarning, but this one means the export actually stopped. */
+.ListError {
+    color: #991b1b;
+    background-color: #fee2e2;
+}
+
+.dark .ListError {
+    color: #fca5a5;
+    background-color: rgba(153, 27, 27, 0.25);
+}
+
 .dark .ListWarning {
     color: #fcd34d;
     background-color: rgba(146, 64, 14, 0.25);

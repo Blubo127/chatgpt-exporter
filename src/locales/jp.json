@@ -61,5 +61,6 @@
   "Load more conversations": "さらに {{n}} 件読み込む",
   "Load more conversations remaining": "さらに {{n}} 件読み込む · 残り {{remaining}} 件",
   "Failed to load project list": "プロジェクト一覧を読み込めませんでした。プロジェクト内の会話が欠けている可能性があります。",
-  "Some lists failed to load": "一部のリストを読み込めませんでした: {{names}}"
+  "Some lists failed to load": "一部のリストを読み込めませんでした: {{names}}",
+  "Export failed": "エクスポートが中断されました: {{reason}}"
 }

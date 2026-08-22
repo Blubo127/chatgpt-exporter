@@ -61,5 +61,6 @@
   "Load more conversations": "{{n}} tane daha yükle",
   "Load more conversations remaining": "{{n}} tane daha yükle · {{remaining}} kaldı",
   "Failed to load project list": "Proje listesi yüklenemedi, projelerdeki sohbetler eksik olabilir.",
-  "Some lists failed to load": "Bazı listeler yüklenemedi: {{names}}"
+  "Some lists failed to load": "Bazı listeler yüklenemedi: {{names}}",
+  "Export failed": "Dışa aktarma durdu: {{reason}}"
 }

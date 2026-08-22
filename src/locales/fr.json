@@ -61,5 +61,6 @@
   "Load more conversations": "Charger {{n}} de plus",
   "Load more conversations remaining": "Charger {{n}} de plus · {{remaining}} restantes",
   "Failed to load project list": "Impossible de charger la liste des projets ; des conversations de projet peuvent manquer.",
-  "Some lists failed to load": "Certaines listes n’ont pas pu être chargées : {{names}}"
+  "Some lists failed to load": "Certaines listes n’ont pas pu être chargées : {{names}}",
+  "Export failed": "Export interrompu : {{reason}}"
 }

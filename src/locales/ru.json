@@ -61,5 +61,6 @@
   "Load more conversations": "Загрузить ещё {{n}}",
   "Load more conversations remaining": "Загрузить ещё {{n}} · осталось {{remaining}}",
   "Failed to load project list": "Не удалось загрузить список проектов — беседы из проектов могут отсутствовать.",
-  "Some lists failed to load": "Не удалось загрузить некоторые списки: {{names}}"
+  "Some lists failed to load": "Не удалось загрузить некоторые списки: {{names}}",
+  "Export failed": "Экспорт остановлен: {{reason}}"
 }

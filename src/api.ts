@@ -1112,6 +1112,32 @@ export interface ProcessConversationOptions {
     enableThinking?: boolean
 }
 
+/**
+ * Process a whole batch, dropping anything the API returned in a shape we
+ * cannot parse.
+ *
+ * `processConversation` throws on a conversation with no usable start node. A
+ * bare `.map()` over a batch therefore let one malformed conversation abort the
+ * entire archive — and since the batch handler did not catch, the export stalled
+ * with no message at all. Losing one conversation is far better than losing the
+ * other ninety-nine, so failures are logged and skipped.
+ */
+export function processConversations(
+    apiConversations: ApiConversationWithId[],
+    options?: ProcessConversationOptions,
+): Array<{ conversation: ConversationResult; raw: ApiConversationWithId }> {
+    const processed: Array<{ conversation: ConversationResult; raw: ApiConversationWithId }> = []
+    for (const raw of apiConversations) {
+        try {
+            processed.push({ conversation: processConversation(raw, options), raw })
+        }
+        catch (error) {
+            console.error('[Exporter] Skipping a conversation that could not be parsed:', raw.id, raw.title, error)
+        }
+    }
+    return processed
+}
+
 export function processConversation(conversation: ApiConversationWithId, options?: ProcessConversationOptions): ConversationResult {
     const title = conversation.title || 'ChatGPT Conversation'
     const createTime = conversation.create_time

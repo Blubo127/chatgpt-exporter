@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { fetchConversation, getCurrentChatId, processConversation, shouldSkipMessageInExport } from '../api'
+import { fetchConversation, getCurrentChatId, processConversation, processConversations, shouldSkipMessageInExport } from '../api'
 import { KEY_SOURCES_ENABLED, KEY_THINKING_ENABLED, KEY_TIMESTAMP_24H, KEY_TIMESTAMP_ENABLED, KEY_TIMESTAMP_HTML, baseUrl } from '../constants'
 import i18n from '../i18n'
 import { checkIfConversationStarted, getUserAvatar } from '../page'
@@ -47,8 +47,8 @@ export async function exportAllToHtml(fileNameFormat: string, apiConversations: 
     const takenPaths = new Map<string, number>()
     const resolveFolder = createProjectFolderResolver()
     const enableThinking = ScriptStorage.get<boolean>(KEY_THINKING_ENABLED) ?? false
-    const conversations = apiConversations.map(x => processConversation(x, { enableThinking }))
-    conversations.forEach((conversation) => {
+    const conversations = processConversations(apiConversations, { enableThinking })
+    conversations.forEach(({ conversation }) => {
         const fileName = getFileNameWithFormat(fileNameFormat, 'html', {
             title: conversation.title,
             chatId: conversation.id,

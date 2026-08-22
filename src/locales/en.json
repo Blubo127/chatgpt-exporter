@@ -61,5 +61,6 @@
   "Load more conversations": "Load {{n}} more",
   "Load more conversations remaining": "Load {{n}} more · {{remaining}} left",
   "Failed to load project list": "Could not load your project list, so project conversations may be missing.",
-  "Some lists failed to load": "Some lists could not be loaded: {{names}}"
+  "Some lists failed to load": "Some lists could not be loaded: {{names}}",
+  "Export failed": "Export stopped: {{reason}}"
 }

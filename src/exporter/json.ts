@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { fetchConversation, getCurrentChatId, processConversation } from '../api'
+import { fetchConversation, getCurrentChatId, processConversation, processConversations } from '../api'
 import i18n from '../i18n'
 import { checkIfConversationStarted } from '../page'
 import { checkIfTemporaryChatIsExportable } from '../temporaryChat'
@@ -97,11 +97,8 @@ export async function exportAllToJson(fileNameFormat: string, apiConversations: 
     const zip = new JSZip()
     const takenPaths = new Map<string, number>()
     const resolveFolder = createProjectFolderResolver()
-    const conversations = apiConversations.map(x => ({
-        conversation: processConversation(x),
-        rawConversation: x,
-    }))
-    conversations.forEach(({ conversation, rawConversation }) => {
+    const conversations = processConversations(apiConversations)
+    conversations.forEach(({ conversation, raw: rawConversation }) => {
         const fileName = getFileNameWithFormat(fileNameFormat, 'json', {
             title: conversation.title,
             chatId: conversation.id,

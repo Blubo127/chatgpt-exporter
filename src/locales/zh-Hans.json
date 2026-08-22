@@ -61,5 +61,6 @@
   "Load more conversations": "再加载 {{n}} 条",
   "Load more conversations remaining": "再加载 {{n}} 条 · 剩余 {{remaining}} 条",
   "Failed to load project list": "无法加载项目列表，项目中的对话可能缺失。",
-  "Some lists failed to load": "部分列表加载失败：{{names}}"
+  "Some lists failed to load": "部分列表加载失败：{{names}}",
+  "Export failed": "导出已中断：{{reason}}"
 }
