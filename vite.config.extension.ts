@@ -12,7 +12,14 @@ import type { Plugin } from 'vite'
 const EXTENSION_VERSION = '1.0.0'
 const EXTENSION_VERSION_NAME = '1.0.0-alpha.1'
 
-const OUT_DIR = 'dist-extension'
+/**
+ * Each build gets its own version folder so older ones can stay side by side —
+ * `emptyOutDir` then only clears the version being rebuilt. Derived from the
+ * version name rather than written out again, so bumping the version above is
+ * the only edit needed.
+ */
+const OUT_ROOT = 'dist-extension'
+const OUT_DIR = `${OUT_ROOT}/${EXTENSION_VERSION_NAME}`
 const BUNDLE_NAME = 'chatgpt-exporter.js'
 
 /**
@@ -104,7 +111,8 @@ here is regenerated on each build, so do not edit them by hand.
 
 1. Open \`chrome://extensions\`
 2. Turn on **Developer mode** (top right)
-3. Click **Load unpacked** and pick this \`dist-extension\` folder
+3. Click **Load unpacked** and pick this \`${OUT_DIR}\` folder —
+   the version folder itself, not \`${OUT_ROOT}\`
 4. Open <https://chatgpt.com> and reload the page
 
 The **Export** entry appears in the sidebar, above the account button.

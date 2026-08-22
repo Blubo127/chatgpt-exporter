@@ -7,7 +7,8 @@ here is regenerated on each build, so do not edit them by hand.
 
 1. Open `chrome://extensions`
 2. Turn on **Developer mode** (top right)
-3. Click **Load unpacked** and pick this `dist-extension` folder
+3. Click **Load unpacked** and pick this `dist-extension/1.0.0-alpha.1` folder —
+   the version folder itself, not `dist-extension`
 4. Open <https://chatgpt.com> and reload the page
 
 The **Export** entry appears in the sidebar, above the account button.
