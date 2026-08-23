@@ -1,5 +1,5 @@
 import JSZip from 'jszip'
-import { fetchConversation, getCurrentChatId, processConversation, processConversations, shouldSkipMessageInExport } from '../api'
+import { fetchConversation, getCurrentChatId, processConversation, processConversations, resetAssetFetchBreaker, shouldSkipMessageInExport } from '../api'
 import { KEY_EMBED_IMAGES_BASE64, KEY_SOURCES_ENABLED, KEY_THINKING_ENABLED, KEY_TIMESTAMP_24H, KEY_TIMESTAMP_ENABLED, KEY_TIMESTAMP_HTML, baseUrl } from '../constants'
 import i18n from '../i18n'
 import { checkIfConversationStarted, getUserAvatar } from '../page'
@@ -29,6 +29,9 @@ export async function exportToHtml(fileNameFormat: string, metaList: ExportMeta[
 
     const userAvatar = await getUserAvatar()
 
+    // Each export is its own operation: a bulk run that gave up on images must
+    // not leave a later single export silently skipping them.
+    resetAssetFetchBreaker()
     const chatId = await getCurrentChatId()
     const rawConversation = await fetchConversation(chatId, true)
     const enableThinking = ScriptStorage.get<boolean>(KEY_THINKING_ENABLED) ?? false

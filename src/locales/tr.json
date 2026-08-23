@@ -47,6 +47,7 @@
   "Conversation Delete Alert": "Seçilen tüm konuşmaları silmek istediğinizden emin misiniz?",
   "Conversation Deleted Message": "Seçilen tüm konuşmalar silindi. Değişiklikleri görmek için sayfayı yenileyin.",
   "Please start a conversation first": "Lütfen önce bir konuşma başlatın.",
+  "Failed to export to PNG. Failed to find the element node.": "PNG olarak dışa aktarılamadı: konuşma öğesi bulunamadı.",
   "Temporary chat could not be captured": "Bu geçici sohbet okunamadı. Dışa aktarıcı yüklenmeden önce başlamış olabilir. Yine de PNG ekran görüntüsü olarak dışa aktarabilirsiniz.",
   "Select Project": "Proje Seç",
   "(no project)": "(proje yok)",

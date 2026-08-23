@@ -47,6 +47,7 @@
   "Conversation Delete Alert": "Вы уверены, что хотите удалить все выбранные разговоры?",
   "Conversation Deleted Message": "Все выбранные разговоры были удалены. Пожалуйста, обновите страницу, чтобы увидеть изменения.",
   "Please start a conversation first": "Пожалуйста, начните разговор первым.",
+  "Failed to export to PNG. Failed to find the element node.": "Не удалось экспортировать в PNG: элемент беседы не найден.",
   "Temporary chat could not be captured": "Не удалось прочитать этот временный чат. Возможно, он был начат до загрузки экспортёра. Вы всё ещё можете экспортировать его как PNG-скриншот.",
   "Select Project": "Выберите проект",
   "(no project)": "(нет проекта)",

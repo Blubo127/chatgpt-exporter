@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks'
+import { useTranslation } from 'react-i18next'
 import { IconLoading } from './Icons'
 import type { FC } from '../type'
 
@@ -16,6 +17,7 @@ export interface MenuItemProps {
 }
 
 export const MenuItem: FC<MenuItemProps> = ({ text, successText, disabled = false, title, ariaLabel, icon: Icon, onClick, className }) => {
+    const { t } = useTranslation()
     const [loading, setLoading] = useState(false)
     const [succeed, setSucceed] = useState(false)
 
@@ -33,7 +35,11 @@ export const MenuItem: FC<MenuItemProps> = ({ text, successText, disabled = fals
                 }
             }
             catch (error) {
+                // Only logging this meant a failed export looked identical to a
+                // cancelled one: the spinner stopped, no tick appeared, and
+                // nothing said why.
                 console.error(error)
+                alert(t('Export failed', { reason: error instanceof Error ? error.message : String(error) }))
             }
             finally {
                 setLoading(false)
