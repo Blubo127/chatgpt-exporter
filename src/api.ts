@@ -1144,7 +1144,7 @@ export async function probeApi(): Promise<{
 async function _fetchSession(): Promise<ApiSession> {
     const response = await fetch(sessionApi)
     if (!response.ok) {
-        throw new Error(response.statusText)
+        throw await describeFailure(response, sessionApi)
     }
     return response.json()
 }
@@ -1166,7 +1166,7 @@ async function _fetchAccountsCheck(): Promise<ApiAccountsCheck> {
         },
     })
     if (!response.ok) {
-        throw new Error(response.statusText)
+        throw await describeFailure(response, accountsCheckApi)
     }
     return response.json()
 }
@@ -1175,16 +1175,47 @@ const fetchAccountsCheck = memorize(_fetchAccountsCheck)
 
 const getCookie = (key: string) => document.cookie.match(`(^|;)\\s*${key}\\s*=\\s*([^;]+)`)?.pop() || ''
 
+let workspaceLookupReported = false
+
+/**
+ * Resolve the workspace account header, or nothing.
+ *
+ * This is optional enrichment, but `fetchApi` awaited it directly, so a failing
+ * account check took down every request that needed it rather than merely
+ * omitting a header. It now degrades instead of throwing.
+ *
+ * The mismatch case is reported once because it is otherwise invisible and has
+ * real consequences: a Team member whose workspace cookie does not resolve gets
+ * requests scoped to their personal account, which is a plausible way for
+ * conversations to load while their file attachments come back 403.
+ */
 export async function getTeamAccountId(): Promise<string | null> {
-    const accountsCheck = await fetchAccountsCheck()
     const workspaceId = getCookie(ChatGPTCookie.Workspace)
-    if (workspaceId) {
-        const account = accountsCheck.accounts[workspaceId]
-        if (account) {
-            return account.account.account_id
+    if (!workspaceId) return null
+
+    let accountsCheck: ApiAccountsCheck
+    try {
+        accountsCheck = await fetchAccountsCheck()
+    }
+    catch (error) {
+        if (!workspaceLookupReported) {
+            workspaceLookupReported = true
+            console.warn('[Exporter] Could not read the account list; requests will go out without a workspace header.', error)
         }
+        return null
     }
 
+    const account = accountsCheck.accounts[workspaceId]
+    if (account) return account.account.account_id
+
+    if (!workspaceLookupReported) {
+        workspaceLookupReported = true
+        console.warn(
+            `[Exporter] Workspace cookie "${workspaceId}" is not in the account list `
+            + `(known: ${Object.keys(accountsCheck.accounts ?? {}).join(', ') || 'none'}). `
+            + 'Requests will be scoped to the personal account, which can make workspace files return 403.',
+        )
+    }
     return null
 }
 
