@@ -1,10 +1,11 @@
 import JSZip from 'jszip'
 import { fetchConversation, getCurrentChatId, processConversation, processConversations, shouldSkipMessageInExport } from '../api'
-import { KEY_SOURCES_ENABLED, KEY_THINKING_ENABLED, KEY_TIMESTAMP_24H, KEY_TIMESTAMP_ENABLED, KEY_TIMESTAMP_HTML, baseUrl } from '../constants'
+import { KEY_EMBED_IMAGES_BASE64, KEY_SOURCES_ENABLED, KEY_THINKING_ENABLED, KEY_TIMESTAMP_24H, KEY_TIMESTAMP_ENABLED, KEY_TIMESTAMP_HTML, baseUrl } from '../constants'
 import i18n from '../i18n'
 import { checkIfConversationStarted, getUserAvatar } from '../page'
 import templateHtml from '../template.html?raw'
 import { checkIfTemporaryChatIsExportable } from '../temporaryChat'
+import { assetDirForDocument, extractInlineAssets } from '../utils/assets'
 import { transformContentReferences } from '../utils/citations'
 import { buildZipFileName, createProjectFolderResolver, downloadFile, getFileNameWithFormat, reserveZipPath } from '../utils/download'
 import { fromMarkdown, toHtml } from '../utils/markdown'
@@ -47,6 +48,7 @@ export async function exportAllToHtml(fileNameFormat: string, apiConversations: 
     const takenPaths = new Map<string, number>()
     const resolveFolder = createProjectFolderResolver()
     const enableThinking = ScriptStorage.get<boolean>(KEY_THINKING_ENABLED) ?? false
+    const embedImages = ScriptStorage.get<boolean>(KEY_EMBED_IMAGES_BASE64) ?? false
     const conversations = processConversations(apiConversations, { enableThinking })
     conversations.forEach(({ conversation }) => {
         const fileName = getFileNameWithFormat(fileNameFormat, 'html', {
@@ -56,8 +58,20 @@ export async function exportAllToHtml(fileNameFormat: string, apiConversations: 
             updateTime: conversation.updateTime,
         })
         const folder = resolveFolder(conversation.projectId, conversation.projectName)
-        const content = conversationToHtml(conversation, userAvatar, metaList)
-        zip.file(reserveZipPath(takenPaths, folder, fileName, 'html'), content)
+        const documentPath = reserveZipPath(takenPaths, folder, fileName, 'html')
+        const rendered = conversationToHtml(conversation, userAvatar, metaList)
+
+        if (embedImages) {
+            zip.file(documentPath, rendered)
+            return
+        }
+
+        // Images become real files beside the document instead of megabytes of
+        // inlined base64 — see extractInlineAssets.
+        const assetDir = assetDirForDocument(documentPath)
+        const { content, assets } = extractInlineAssets(rendered, assetDir.name)
+        zip.file(documentPath, content)
+        assets.forEach(asset => zip.file(`${assetDir.path}/${asset.name}`, asset.base64, { base64: true }))
     })
 
     const blob = await zip.generateAsync({

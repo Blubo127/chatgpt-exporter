@@ -39,6 +39,7 @@ export const SettingDialog: FC<SettingDialogProps> = ({
         enableSources, setEnableSources,
         exportAllLimit, setExportAllLimit,
         exportConcurrency, setExportConcurrency,
+        embedImagesAsBase64, setEmbedImagesAsBase64,
         /* eslint-enable pionxzh/consistent-list-newline */
     } = useSettingContext()
     const { t, i18n } = useTranslation()
@@ -199,6 +200,19 @@ export const SettingDialog: FC<SettingDialogProps> = ({
                                             </span>
                                         </div>
                                     </dd>
+                                </div>
+                            </div>
+                            <div className="relative flex bg-white dark:bg-white/5 rounded p-4">
+                                <div>
+                                    <dt className="text-md font-medium text-gray-800 dark:text-white">
+                                        {t('Embed Images')}
+                                    </dt>
+                                    <dd className="text-sm text-gray-700 dark:text-gray-300">
+                                        {t('Embed Images Description')}
+                                    </dd>
+                                </div>
+                                <div className="absolute right-4">
+                                    <Toggle label="" checked={embedImagesAsBase64} onCheckedUpdate={setEmbedImagesAsBase64} />
                                 </div>
                             </div>
                             <div className="relative flex bg-white dark:bg-white/5 rounded p-4">

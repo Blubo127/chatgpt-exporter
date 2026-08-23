@@ -54,6 +54,8 @@
   "Export All Limit Description": "Atur jumlah maksimum percakapan yang dimuat per daftar — riwayat utama dan setiap proyek dihitung terpisah. Ekspor berjalan dalam gelombang 100 percakapan agar tetap dalam batas API.",
   "Export Concurrency": "Konkurensi ekspor",
   "Export Concurrency Description": "Berapa banyak percakapan yang diambil paralel saat ekspor massal. Makin tinggi makin cepat; jika API mulai membatasi, eksporter otomatis melambat lalu memulihkan kecepatannya sendiri, jadi turunkan hanya bila jeda terus muncul.",
+  "Embed Images": "Sematkan gambar",
+  "Embed Images Description": "Menyisipkan gambar ke dalam setiap berkas ekspor sebagai base64. Nonaktif secara bawaan: ekspor massal menyimpan gambar sebagai berkas nyata di folder di samping tiap percakapan, sehingga dokumen tetap kecil dan dapat ditampilkan GitHub maupun penampil lain. Ekspor satu percakapan selalu menyematkan, karena tidak ada folder untuk menaruh gambar.",
   "Search": "Cari",
   "No results": "Tidak ada hasil",
   "Batch progress": "Kelompok {{current}}/{{total}}",

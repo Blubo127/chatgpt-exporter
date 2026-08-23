@@ -54,6 +54,8 @@
   "Export All Limit Description": "设置每个列表加载的最大对话数量——主历史和每个项目各自单独计算。导出以每批 100 条进行，以避免触发 API 限流。",
   "Export Concurrency": "导出并发数",
   "Export Concurrency Description": "批量导出时同时抓取的对话数量。数值越大越快；一旦触发接口限流，导出器会自动降速并在恢复后逐步提速，因此只有在持续看到暂停时才需要调低。",
+  "Embed Images": "内嵌图片",
+  "Embed Images Description": "把图片以 base64 形式写进导出文件内部。默认关闭：批量导出会改为把图片存成真实文件、放在每条对话旁边的同名目录里，这样文档体积小，GitHub 等平台也能正常显示。导出单条对话时始终内嵌，因为没有目录可放图片。",
   "Search": "搜索",
   "No results": "无结果",
   "Batch progress": "第 {{current}}/{{total}} 批",

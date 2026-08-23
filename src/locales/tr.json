@@ -54,6 +54,8 @@
   "Export All Limit Description": "Her liste için yüklenecek maksimum konuşma sayısını ayarlayın — ana geçmiş ve her proje ayrı sayılır. Dışa aktarma, API sınırları içinde kalmak için 100'lük gruplar halinde çalışır.",
   "Export Concurrency": "Dışa aktarma eşzamanlılığı",
   "Export Concurrency Description": "Toplu dışa aktarma sırasında paralel olarak çekilen konuşma sayısı. Yüksek olması daha hızlıdır; API hız sınırı uygulamaya başlarsa dışa aktarıcı otomatik yavaşlar ve hızını kendi toparlar, bu yüzden yalnızca sürekli duraklama görüyorsanız düşürün.",
+  "Embed Images": "Görselleri göm",
+  "Embed Images Description": "Görselleri her dışa aktarılan dosyaya base64 olarak gömer. Varsayılan olarak kapalıdır: toplu dışa aktarma görselleri her konuşmanın yanındaki bir klasöre gerçek dosya olarak kaydeder; böylece belgeler küçük kalır ve GitHub ile diğer görüntüleyiciler onları gösterebilir. Tek bir konuşma dışa aktarılırken görseller her zaman gömülür, çünkü konulacak bir klasör yoktur.",
   "Search": "Ara",
   "No results": "Sonuç yok",
   "Batch progress": "Grup {{current}}/{{total}}",

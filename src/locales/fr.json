@@ -54,6 +54,8 @@
   "Export All Limit Description": "Définit le nombre maximal de conversations à charger par liste : l'historique principal et chaque projet sont comptés séparément. L'export s'effectue par lots de 100 conversations pour respecter les limites de l'API.",
   "Export Concurrency": "Concurrence d’export",
   "Export Concurrency Description": "Nombre de conversations récupérées en parallèle lors d’un export groupé. Plus élevé est plus rapide ; si l’API limite le débit, l’exporteur ralentit automatiquement puis remonte tout seul — ne le baissez que si les pauses persistent.",
+  "Embed Images": "Intégrer les images",
+  "Embed Images Description": "Intègre les images dans chaque fichier exporté en base64. Désactivé par défaut : l’export groupé enregistre plutôt les images comme de vrais fichiers dans un dossier à côté de chaque conversation, ce qui garde les documents légers et permet à GitHub et aux autres lecteurs de les afficher. L’export d’une seule conversation les intègre toujours, faute de dossier où les placer.",
   "Search": "Rechercher",
   "No results": "Aucun résultat",
   "Batch progress": "Lot {{current}}/{{total}}",

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'preact/compat'
 import { useCallback } from 'preact/hooks'
 import {
     DEFAULT_EXPORT_CONCURRENCY,
+    KEY_EMBED_IMAGES_BASE64,
     KEY_EXPORT_ALL_LIMIT,
     KEY_EXPORT_CONCURRENCY,
     KEY_FILENAME_FORMAT,
@@ -55,6 +56,8 @@ const SettingContext = createContext({
     setExportAllLimit: (_: number) => {},
     exportConcurrency: DEFAULT_EXPORT_CONCURRENCY,
     setExportConcurrency: (_: number) => {},
+    embedImagesAsBase64: false,
+    setEmbedImagesAsBase64: (_: boolean) => {},
     resetDefault: () => {},
 })
 
@@ -73,6 +76,7 @@ export const SettingProvider: FC = ({ children }) => {
     const [enableSources, setEnableSources] = useGMStorage(KEY_SOURCES_ENABLED, true)
     const [exportAllLimit, setExportAllLimit] = useGMStorage(KEY_EXPORT_ALL_LIMIT, defaultExportAllLimit)
     const [exportConcurrency, setExportConcurrency] = useGMStorage(KEY_EXPORT_CONCURRENCY, DEFAULT_EXPORT_CONCURRENCY)
+    const [embedImagesAsBase64, setEmbedImagesAsBase64] = useGMStorage(KEY_EMBED_IMAGES_BASE64, false)
 
     const resetDefault = useCallback(() => {
         setFormat(defaultFormat)
@@ -83,6 +87,7 @@ export const SettingProvider: FC = ({ children }) => {
         setEnableSources(true)
         setExportAllLimit(defaultExportAllLimit)
         setExportConcurrency(DEFAULT_EXPORT_CONCURRENCY)
+        setEmbedImagesAsBase64(false)
     }, [
         setFormat,
         setEnableTimestamp,
@@ -92,6 +97,7 @@ export const SettingProvider: FC = ({ children }) => {
         setEnableSources,
         setExportAllLimit,
         setExportConcurrency,
+        setEmbedImagesAsBase64,
     ])
 
     return (
@@ -123,6 +129,8 @@ export const SettingProvider: FC = ({ children }) => {
                 setExportAllLimit,
                 exportConcurrency,
                 setExportConcurrency,
+                embedImagesAsBase64,
+                setEmbedImagesAsBase64,
 
                 resetDefault,
             }}
