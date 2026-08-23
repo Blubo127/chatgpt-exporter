@@ -448,7 +448,10 @@ const enum ChatGPTCookie {
 const sessionApi = urlcat(baseUrl, '/api/auth/session')
 const conversationApi = (id: string) => urlcat(apiUrl, '/conversation/:id', { id })
 const conversationsApi = (offset: number, limit: number) => urlcat(apiUrl, '/conversations', { offset, limit })
-const fileDownloadApi = (id: string) => urlcat(apiUrl, '/files/download/:id', { id, post_id: '', inline: false })
+// `post_id` is omitted rather than sent empty: urlcat renders `post_id=` for an
+// empty string, which is not what the web app sends and is a candidate for the
+// blanket 403s seen on this endpoint.
+const fileDownloadApi = (id: string) => urlcat(apiUrl, '/files/download/:id', { id, inline: false })
 const projectsApi = (cursor: number | null) => urlcat(apiUrl, '/gizmos/snorlax/sidebar', { conversations_per_gizmo: 0, cursor })
 const projectConversationsApi = (gizmo: string, cursor: string | number, limit: number) => urlcat(apiUrl, '/gizmos/:gizmo/conversations', { gizmo, cursor, limit })
 const accountsCheckApi = urlcat(apiUrl, '/accounts/check/v4-2023-04-27')
@@ -477,6 +480,36 @@ export async function getCurrentChatId(): Promise<string> {
     }
 
     throw new Error('No chat id found.')
+}
+
+/**
+ * Dump everything needed to explain an image failure — once per page load.
+ *
+ * Repeating this for hundreds of assets is what made the original console
+ * unreadable, but the first one is genuinely worth a paragraph: which pointer,
+ * which URL, what the server said, and whether a workspace account header was
+ * attached, since a Team account reaching the wrong workspace is a plausible
+ * cause of a blanket 403.
+ */
+let assetFailureReported = false
+async function reportFirstAssetFailure(pointer: string, error: unknown) {
+    if (assetFailureReported) return
+    assetFailureReported = true
+    let accountId: string | null = null
+    try {
+        accountId = await getTeamAccountId()
+    }
+    catch {
+        // Diagnostics must never become a second failure.
+    }
+    console.warn(
+        '[Exporter] First image asset failure — details below.\n'
+        + `  pointer     : ${pointer}\n`
+        + `  request url : ${fileDownloadApi(pointer.replace(/^\w+:\/\//, ''))}\n`
+        + `  error       : ${error instanceof Error ? error.message : String(error)}\n`
+        + `  account hdr : ${accountId ?? '(none — personal account)'}\n`
+        + '  Conversations still export; images stay as links rather than being inlined.',
+    )
 }
 
 /**
@@ -537,6 +570,7 @@ let assetFetchDisabled = false
 export function resetAssetFetchBreaker() {
     consecutiveAssetFailures = 0
     assetFetchDisabled = false
+    assetFailureReported = false
 }
 
 async function runWithConcurrency(tasks: Array<() => Promise<void>>, limit: number): Promise<void> {
@@ -596,7 +630,7 @@ async function replaceImageAssets(conversation: ApiConversation): Promise<void> 
             .filter(msg => msg.message_type === 'image')
     })
 
-    const attempt = async (fetchOne: () => Promise<string | null>, apply: (value: string) => void) => {
+    const attempt = async (fetchOne: () => Promise<string | null>, apply: (value: string) => void, pointer: string) => {
         if (assetFetchDisabled) return
         try {
             const value = await fetchOne()
@@ -606,6 +640,7 @@ async function replaceImageAssets(conversation: ApiConversation): Promise<void> 
             }
         }
         catch (error) {
+            await reportFirstAssetFailure(pointer, error)
             consecutiveAssetFailures++
             if (consecutiveAssetFailures === ASSET_FAILURE_LIMIT) {
                 assetFetchDisabled = true
@@ -622,10 +657,12 @@ async function replaceImageAssets(conversation: ApiConversation): Promise<void> 
         ...imageAssets.map(asset => () => attempt(
             () => fetchImageFromPointer(asset.asset_pointer),
             (value) => { asset.asset_pointer = value },
+            asset.asset_pointer,
         )),
         ...executionOutputs.map(msg => () => attempt(
             () => fetchImageFromPointer(msg.image_url),
             (value) => { msg.image_url = value },
+            msg.image_url,
         )),
     ], ASSET_CONCURRENCY)
 }
@@ -1038,9 +1075,30 @@ async function fetchApi<T>(url: string, options?: RequestInit, timeoutMs = API_T
         if (response.status === 429) {
             throw new RateLimitError(response.headers.get('Retry-After'))
         }
-        throw new Error(response.statusText)
+        throw await describeFailure(response, url)
     }
     return response.json()
+}
+
+/**
+ * Build an error that actually says what went wrong.
+ *
+ * `statusText` is always the empty string over HTTP/2, so every failure used to
+ * surface as a bare `Error` with no message — a console full of "Failed to
+ * fetch image asset Error" that named neither the status nor the reason. The
+ * body is where ChatGPT explains itself, so read it.
+ */
+async function describeFailure(response: Response, url: string): Promise<Error> {
+    let detail = ''
+    try {
+        const body = (await response.text()).trim()
+        if (body) detail = body.length > 300 ? `${body.slice(0, 300)}…` : body
+    }
+    catch {
+        // A body we cannot read is no reason to lose the status code.
+    }
+    const where = url.replace(apiUrl, '')
+    return new Error(`HTTP ${response.status} on ${where}${detail ? ` — ${detail}` : ''}`)
 }
 
 /**

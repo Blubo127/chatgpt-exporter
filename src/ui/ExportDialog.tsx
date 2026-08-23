@@ -97,6 +97,14 @@ function markExported(conversations: { id: string; update_time?: number | string
     ScriptStorage.set(KEY_EXPORTED_UPDATE_TIMES, map)
 }
 
+/** Stamp a page of list items with the project they were fetched from. */
+function annotateProject(items: ApiConversationItem[], projectId: string, projectName?: string): void {
+    for (const item of items) {
+        item.projectId = projectId
+        item.projectName = projectName
+    }
+}
+
 /** Text search supporting * and ? wildcards. Falls back to substring. */
 function textSearch(title: string, query: string): boolean {
     const q = query.trim()
@@ -843,10 +851,18 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             }
 
             const project = scope === SCOPE_NO_PROJECT ? null : scope
+            // The merged walk stamps these itself; a single-project scope has to
+            // do it here, or picking one project from the dropdown produces an
+            // archive with no project folder in it.
+            const projectName = projects.find(p => p.id === project)?.display.name
             await fetchAllConversations(
                 project,
                 exportAllLimit,
-                (batch) => { if (alive()) appendConversations(batch) },
+                (batch) => {
+                    if (!alive()) return
+                    if (project) annotateProject(batch, project, projectName)
+                    appendConversations(batch)
+                },
                 (hasMore, nextPosition) => {
                     if (!alive()) return
                     setHasMore(hasMore)
@@ -901,6 +917,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
             // only for the main list and made projects re-serve their first page.
             const project = scope === SCOPE_NO_PROJECT ? null : scope
             const page = await fetchConversationsPage(project, nextPositionRef.current, EXPORT_OPERATION_BATCH)
+            if (project) annotateProject(page.items, project, projects.find(p => p.id === project)?.display.name)
             // Belt and braces: pages can still overlap, and a duplicate id
             // collides on the list `key` and double-counts the export.
             const seen = new Set(apiConversations.map(c => c.id))
@@ -923,7 +940,7 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
         finally {
             setLoadingMore(false)
         }
-    }, [loadingMore, apiConversations, scope, appendConversations])
+    }, [loadingMore, apiConversations, scope, projects, appendConversations])
 
     const totalBatches = Math.ceil(selected.length / EXPORT_OPERATION_BATCH) || 1
 
