@@ -1,7 +1,7 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { useTranslation } from 'react-i18next'
-import { archiveConversation, deleteConversation, fetchAllConversations, fetchConversation, fetchConversationsPage, fetchMergedConversations, fetchProjects, planMergedSources, probeApi } from '../api'
+import { archiveConversation, deleteConversation, fetchAllConversations, fetchConversation, fetchConversationsPage, fetchMergedConversations, fetchProjects, planMergedSources, probeApi, resetAssetFetchBreaker } from '../api'
 import { DEFAULT_EXPORT_CONCURRENCY, EXPORT_OPERATION_BATCH, KEY_EXPORTED_UPDATE_TIMES, MUTATION_CONCURRENCY } from '../constants'
 import { exportAllToHtml } from '../exporter/html'
 import { exportAllToJson, exportAllToOfficialJson } from '../exporter/json'
@@ -514,6 +514,11 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
     }, [t])
 
     const startApiBatch = useCallback((chunk: ApiConversationItem[]) => {
+        // Batch boundaries are the one place a stall is otherwise invisible: the
+        // progress bar sits still and nothing is logged. Cheap, and it makes
+        // "it froze after 100" answerable.
+        // eslint-disable-next-line no-console
+        console.log(`[Exporter] Fetching batch ${batchIndexRef.current + 1}/${totalBatchesRef.current} (${chunk.length} conversations)`)
         requestQueue.clear()
         chunk.forEach((item) => {
             requestQueue.add({
@@ -593,6 +598,9 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
                     markExported(results)
                 }
 
+                // eslint-disable-next-line no-console
+                console.log(`[Exporter] Batch ${partIndex}/${totalBatches} written (${results.length} conversations)`)
+
                 if (partIndex < totalBatches) {
                     await sleep(400)
                     batchIndexRef.current++
@@ -660,6 +668,8 @@ const DialogContent: FC<DialogContentProps> = ({ format }) => {
         if (disabled) return
         cancelledRef.current = false
         setExportError('')
+        // A previous run may have given up on images; a new run gets a fresh try.
+        resetAssetFetchBreaker()
         // Group by project before slicing so each project's conversations stay
         // contiguous and span as few part-NN archives as possible. Array.sort is
         // stable, so ties keep the order the user sees in the list.

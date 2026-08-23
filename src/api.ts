@@ -479,15 +479,88 @@ export async function getCurrentChatId(): Promise<string> {
     throw new Error('No chat id found.')
 }
 
+/**
+ * Nothing in a bulk export may wait forever.
+ *
+ * There was no timeout anywhere in this file, so a single request the server
+ * accepted but never answered stalled its worker permanently: the enclosing
+ * `Promise.all` never settled, the queue's in-flight count never dropped, every
+ * other worker parked waiting for headroom, and the export froze without
+ * emitting a single further log line.
+ */
+const API_TIMEOUT_MS = 60_000
+const ASSET_TIMEOUT_MS = 30_000
+
+async function fetchWithTimeout(url: string, options: RequestInit | undefined, timeoutMs: number): Promise<Response> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+        return await fetch(url, { ...options, signal: controller.signal })
+    }
+    catch (error) {
+        if (controller.signal.aborted) {
+            throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s: ${url}`)
+        }
+        throw error
+    }
+    finally {
+        clearTimeout(timer)
+    }
+}
+
+/**
+ * How many of a conversation's images are fetched at once.
+ *
+ * This used to be an unbounded `Promise.all` over every image in the
+ * conversation: a chat with 57 images opened 57 requests at once, and once bulk
+ * export began running 5 conversations in parallel, close to three hundred.
+ *
+ * The cap is deliberately generous rather than small. Bounding this too tightly
+ * is its own regression — a 57-image conversation at a cap of 4 takes fifteen
+ * round-trip waves instead of one. 12 keeps the worst case near 60 in-flight
+ * requests, which HTTP/2 handles comfortably, without serialising the common
+ * case. The real protection against a broken file service is the breaker below.
+ */
+const ASSET_CONCURRENCY = 12
+
+/**
+ * Assets fail as a group, not individually: if the account cannot read the file
+ * service at all, every image in a 3000-conversation export costs a round trip
+ * to learn the same thing. Trip a breaker after a long unbroken failure run and
+ * stop paying for it. Any success resets the count.
+ */
+const ASSET_FAILURE_LIMIT = 40
+let consecutiveAssetFailures = 0
+let assetFetchDisabled = false
+
+/** Exposed so a fresh export can retry assets that failed in an earlier run. */
+export function resetAssetFetchBreaker() {
+    consecutiveAssetFailures = 0
+    assetFetchDisabled = false
+}
+
+async function runWithConcurrency(tasks: Array<() => Promise<void>>, limit: number): Promise<void> {
+    let next = 0
+    const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+        while (next < tasks.length) {
+            const task = tasks[next++]
+            await task()
+        }
+    })
+    await Promise.all(workers)
+}
+
 async function fetchImageFromPointer(uri: string) {
     const pointer = uri.replace('sediment://', '')
-    const imageDetails = await fetchApi<ApiFileDownload>(fileDownloadApi(pointer))
+    // Asset lookups get the shorter budget: they are optional enrichment, and a
+    // stalled file service should not hold a conversation hostage for a minute.
+    const imageDetails = await fetchApi<ApiFileDownload>(fileDownloadApi(pointer), undefined, ASSET_TIMEOUT_MS)
     if (imageDetails.status === 'error') {
         console.error('Failed to fetch image asset', imageDetails.error_code, imageDetails.error_message)
         return null
     }
 
-    const image = await fetch(imageDetails.download_url)
+    const image = await fetchWithTimeout(imageDetails.download_url, undefined, ASSET_TIMEOUT_MS)
     const blob = await image.blob()
     const base64 = await blobToDataURL(blob)
     return base64.replace(/^data:.*?;/, `data:${image.headers.get('content-type')};`)
@@ -523,26 +596,38 @@ async function replaceImageAssets(conversation: ApiConversation): Promise<void> 
             .filter(msg => msg.message_type === 'image')
     })
 
-    await Promise.all([
-        ...imageAssets.map(async (asset) => {
-            try {
-                const newAssetPointer = await fetchImageFromPointer(asset.asset_pointer)
-                if (newAssetPointer) asset.asset_pointer = newAssetPointer
+    const attempt = async (fetchOne: () => Promise<string | null>, apply: (value: string) => void) => {
+        if (assetFetchDisabled) return
+        try {
+            const value = await fetchOne()
+            if (value) {
+                apply(value)
+                consecutiveAssetFailures = 0
             }
-            catch (error) {
-                console.error('Failed to fetch image asset', error)
+        }
+        catch (error) {
+            consecutiveAssetFailures++
+            if (consecutiveAssetFailures === ASSET_FAILURE_LIMIT) {
+                assetFetchDisabled = true
+                console.warn(
+                    `[Exporter] ${ASSET_FAILURE_LIMIT} image downloads failed in a row — skipping image embedding for the rest of this export. `
+                    + 'Conversations still export; images stay as links instead of being inlined.',
+                )
             }
-        }),
-        ...executionOutputs.map(async (msg) => {
-            try {
-                const newImageUrl = await fetchImageFromPointer(msg.image_url)
-                if (newImageUrl) msg.image_url = newImageUrl
-            }
-            catch (error) {
-                console.error('Failed to fetch image asset', error)
-            }
-        }),
-    ])
+            console.error('Failed to fetch image asset', error)
+        }
+    }
+
+    await runWithConcurrency([
+        ...imageAssets.map(asset => () => attempt(
+            () => fetchImageFromPointer(asset.asset_pointer),
+            (value) => { asset.asset_pointer = value },
+        )),
+        ...executionOutputs.map(msg => () => attempt(
+            () => fetchImageFromPointer(msg.image_url),
+            (value) => { msg.image_url = value },
+        )),
+    ], ASSET_CONCURRENCY)
 }
 
 export async function fetchConversation(chatId: string, shouldReplaceAssets: boolean): Promise<ApiConversationWithId> {
@@ -933,11 +1018,11 @@ function logRateLimitHeaders(response: Response) {
     }
 }
 
-async function fetchApi<T>(url: string, options?: RequestInit): Promise<T> {
+async function fetchApi<T>(url: string, options?: RequestInit, timeoutMs = API_TIMEOUT_MS): Promise<T> {
     const accessToken = await getAccessToken()
     const accountId = await getTeamAccountId()
 
-    const response = await fetch(url, {
+    const response = await fetchWithTimeout(url, {
         ...options,
         headers: {
             'Authorization': `Bearer ${accessToken}`,
@@ -945,7 +1030,7 @@ async function fetchApi<T>(url: string, options?: RequestInit): Promise<T> {
             ...(accountId ? { 'Chatgpt-Account-Id': accountId } : {}),
             ...options?.headers,
         },
-    })
+    }, timeoutMs)
 
     logRateLimitHeaders(response)
 
