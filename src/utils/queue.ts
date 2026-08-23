@@ -255,6 +255,21 @@ export class RequestQueue<T> {
         catch (error) {
             if (runId !== this.runId) return
             if (error instanceof RateLimitError) {
+                // Put this item back — it will be retried after the pause clears
+                this.queue.unshift(requestObject)
+                waitMs = 0 // the pause is waited out at the top of the worker loop
+
+                // Concurrent workers all hit the limit within milliseconds of each
+                // other. Letting each one open its own pause made a single episode
+                // cost one escalating backoff *per worker* — five workers turned a
+                // 15s pause into nearly four minutes — and halved the pool five
+                // times over. The first responder owns the window; the rest just
+                // re-queue and wait it out with everyone else.
+                if (this.pauseUntil > Date.now()) {
+                    this.progress(name, 'rate_limited', Math.ceil((this.pauseUntil - Date.now()) / 1000))
+                    return
+                }
+
                 this.batchPauses++
                 // Multiplicative decrease: a 429 means the current parallelism is
                 // above what the account tolerates, so halve it before resuming.
@@ -271,9 +286,6 @@ export class RequestQueue<T> {
                 this.pauseUntil = Date.now() + pauseMs
                 this.progress(name, 'rate_limited', Math.round(pauseMs / 1000))
                 console.warn(`[Exporter] Rate limited (429). Pausing ${Math.round(pauseMs / 1000)}s (pause #${this.batchPauses} this batch)`)
-                // Put this item back — it will be retried after the pause clears
-                this.queue.unshift(requestObject)
-                waitMs = 0 // the pause is waited out at the top of the worker loop
             }
             else {
                 console.error(`[Exporter] "${name}" failed:`, error)
